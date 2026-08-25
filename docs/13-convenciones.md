@@ -135,7 +135,8 @@ powerbi/*.pbix   # salvo el final, y sin datos dentro
 ### Estilo
 
 `ruff` con la configuración de [`03-stack-y-entorno.md`](03-stack-y-entorno.md).
-`ruff format` antes de cada commit (automatizado con `pre-commit`).
+`ruff format` antes de cada commit. La CI lo exige; la automatización local con
+`pre-commit` está planificada, no implementada todavía.
 
 ### Tipado
 

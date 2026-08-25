@@ -20,13 +20,13 @@ implementada.
 | Itinerario profesional y arnés de IA | ✅ Documentado | `docs/18`–`19` |
 | Prueba de concepto del diseño | ✅ Existe | `scripts/validar_diseno.py` |
 | Validador de documentación | ✅ Existe | `scripts/validar_documentacion.py` |
-| Paquete Python `src/fx/` | ✅ Mínimo ejecutable | Normalizador Frankfurter + política + errores de dominio |
+| Paquete Python `src/fx/` | ✅ Mínimo ejecutable | Normalizador + política FX + E/S atómica independiente del formato |
 | Proyecto dbt `transform/` | ❌ No existe todavía | Fase 2 |
-| Tests de producto `tests/` | ✅ 30 tests unitarios | JSON crudo, política, cobertura, procedencia, fechas, magnitud y frescura |
+| Tests de producto `tests/` | ✅ 47 tests | Unitarios + integración completa de OP-01 + E/S atómica |
 | Power BI/PBIP | ❌ No existe todavía | Fase 4 |
 | Configuración y entorno bloqueado | ✅ Mínimo | `pyproject.toml`, `uv.lock`, `.python-version`, `config/fx_sources.yml` |
-| CI | ❌ No existe todavía | Se añade cuando OP-01 tenga ingesta completa |
-| Repositorio Git | ✅ Inicializado en `main`; sin commits/remoto | Preparación |
+| CI | ✅ GitHub Actions | Mismas puertas locales, lock congelado y control de artefactos |
+| Repositorio Git | ✅ Público y sincronizado | `ErDeivih/airport-fx-data-platform`, rama `main` |
 
 El ZIP externo completo sigue sin aplicarse. Se revisaron sus tres piezas de
 OP-01 y se incorporó una versión corregida: exige `expand=providers`, no infiere
@@ -77,7 +77,7 @@ El entorno ya arranca. Queda:
 - implementar cliente HTTP sobre el normalizador ya probado;
 - guardar un snapshot de `/v2/providers` para enriquecer `rate_type`;
 - añadir la prueba de contrato de red (las cuatro fixtures críticas ya existen);
-- implementar escritura atómica por proveedor/fecha efectiva;
+- conectar la escritura Parquet con la primitiva atómica ya probada;
 - obtener un XLS real de AENA y verificar su estructura;
 - descubrir y congelar los ids, variables y unidades reales de
   FRONTUR/EGATUR y ETR/FAMILITUR;
@@ -91,7 +91,7 @@ Dataestur, OpenSky, Ollama, DeepSeek, AWS y el dataset AML no bloquean el MVP.
 1. Ejecutar `uv sync --group dev` y las puertas del README.
 2. Guardar y validar un snapshot pequeño de `/v2/providers`.
 3. Añadir cliente HTTP con timeout/reintentos, sin escritura todavía.
-4. Implementar escritura atómica por proveedor/fecha efectiva y probar un rango pequeño.
+4. Conectar salida Parquet con la E/S atómica y probar un rango pequeño.
 5. Ejecutar una prueba de contrato de red separada de los tests unitarios.
 6. Solo entonces iniciar backfill por proveedor y rango.
 
@@ -137,6 +137,6 @@ reconciliación a medida que se implemente cada fase.
 
 ## 8. Verificación de esta instantánea
 
-Entorno reproducido con Python 3.12 y `uv.lock`. Resultado actual: **30 tests de
+Entorno reproducido con Python 3.12 y `uv.lock`. Resultado actual: **47 tests de
 producto**, `ruff` limpio, documentación válida y prueba numérica de diseño
 **23/23**. HTTP y persistencia todavía no están implementados.

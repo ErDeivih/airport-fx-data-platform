@@ -66,6 +66,18 @@ Cada operación tiene la misma ficha:
 
 **Flujo:**
 
+**Vocabulario de uso (cerrado):**
+
+| Uso | Significado |
+|---|---|
+| `INFORMATIONAL_REFERENCE` | Referencia informativa; no implica precio ejecutable |
+| `RISK_PROXY` | Serie metodológicamente apta como proxy de riesgo/volatilidad |
+| `VALUATION_ONLY` | Valoración excepcional; nunca riesgo, margen ni benchmark |
+
+`OPERATIVO` no forma parte del contrato. Que una tasa se ingiera operativamente
+no significa que sea apta para cualquier cálculo: el parámetro `uso` describe
+el **destino analítico** de la fila.
+
 1. Leer y validar el mapa divisa → proveedor. ECB es el primario cuando cubre;
    cada exótica lleva un proveedor único aprobado (por ejemplo, BAM para MAD
    tras perfilar su `transfer rate`). `rate_type: null`, uso no permitido o

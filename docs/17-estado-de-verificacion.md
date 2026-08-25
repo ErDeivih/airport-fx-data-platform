@@ -211,6 +211,20 @@ La consecuencia metodológica es importante: un test verde solo demuestra la
 propiedad exacta que prueba. No demuestra que la fuente se haya interpretado
 bien ni que la métrica corresponda al concepto de negocio.
 
+## 5 quinquies. Revisión del primer repositorio público — 25-08-2026
+
+| # | Hallazgo | Corrección |
+|---|---|---|
+| C34 | Normalizador y política tenían tests aislados, pero no se probaba su contrato compartido | Cuatro tests recorren fixture cruda → normalización → política |
+| C35 | El workflow externo ejecutaba la prueba numérica sin instalar DuckDB, Polars ni NumPy | Grupo `design` bloqueado en `uv.lock`; local y CI usan las mismas versiones |
+| C36 | La CI propuesta usaba versiones antiguas/movibles de Actions | Acciones oficiales fijadas por SHA y permisos mínimos de lectura |
+| C37 | `fsync` sobre archivo abierto `rb` falló en Windows | Apertura `rb+`, probada en Windows; el error dejó intacto el destino anterior |
+| C38 | El vocabulario permitía descubrir `OPERATIVO` solo al fallar durante la cadena | Tres usos cerrados, validados en configuración y documentados en OP-01 |
+
+La CI detecta un push rojo, pero no puede impedir por sí sola que llegue a
+`main`. Para bloquear merges o pushes sin puertas verdes hace falta una regla de
+protección/ruleset del repositorio, decisión separada de permisos y flujo Git.
+
 ## 6. Riesgos que siguen abiertos
 
 | # | Riesgo | Mitigación | ¿Bloquea? |

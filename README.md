@@ -27,7 +27,7 @@ es un escenario de diseño, no un resultado decidido de antemano.)*
 
 | Capa | Qué demuestra | Estado |
 |---|---|---|
-| **Ingesta + pipeline** | Data engineering: idempotencia, particionado, backfill, tests de calidad, orquestación | 🟨 Política FX ejecutable; HTTP/bronze pendientes |
+| **Ingesta + pipeline** | Data engineering: idempotencia, particionado, backfill, tests de calidad, orquestación | 🟨 Normalización, política, E/S atómica y CI; HTTP/bronze pendientes |
 | **IPF + simulador calibrado** | Criterio: reconstruir una conjunta desde marginales y generar datos transaccionales válidos | ⬜ |
 | **Modelo dimensional + Power BI** | Analytics: esquema en estrella, DAX, comunicación | ⬜ |
 | **Forecast por cuantiles + newsvendor** | Data science: decisión bajo incertidumbre asimétrica, backtesting honesto | ⬜ |
@@ -72,19 +72,18 @@ Lee primero [`ESTADO-DEL-PROYECTO.md`](ESTADO-DEL-PROYECTO.md). El entorno míni
 de OP-01 ya existe y se reproduce con:
 
 ```powershell
-uv sync --group dev
+uv sync --group dev --group design
 uv run ruff format --check .
 uv run ruff check .
 uv run pytest -q
 uv run python -X utf8 scripts/validar_documentacion.py
 ```
 
-La prueba numérica usa dependencias efímeras para no instalar todavía todo el
-stack:
+La prueba numérica usa un grupo pequeño y bloqueado, separado de las
+dependencias del paquete:
 
 ```powershell
-uv run --no-project --with duckdb --with polars --with numpy `
-  python -X utf8 scripts/validar_diseno.py
+uv run --group design python -X utf8 scripts/validar_diseno.py
 ```
 
 ## Arranque previsto tras crear el entorno de la Fase 1
@@ -135,7 +134,8 @@ pieza) y [`11-roadmap`](docs/11-roadmap.md) (qué hacer el lunes por la mañana)
 
 El repositorio está en **Fase 1, OP-01**. Ya contiene paquete Python mínimo,
 política versionada, fixtures reales mínimas y un normalizador estricto que
-separa fecha solicitada y efectiva y exige atribución expandida. Aún no
+separa fecha solicitada y efectiva y exige atribución expandida. Incluye una
+primitiva de escritura atómica y CI reproducible. Aún no
 realiza peticiones HTTP ni escribe bronze; tampoco existen dbt o Power BI. El
 siguiente incremento es guardar el snapshot del catálogo y construir el cliente
 HTTP sobre este contrato antes de persistir o hacer backfill.

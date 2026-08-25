@@ -62,12 +62,12 @@ dbt --version
 
 ## 4. `pyproject.toml` actual y crecimiento progresivo
 
-El archivo raíz ya existe, está bloqueado con `uv.lock` y contiene únicamente
-PyYAML, pytest y ruff: lo necesario para el primer contrato de OP-01. Esta
-decisión mantiene rápida la instalación y evita fingir que Dagster/dbt están
-implementados. El bloque siguiente es el inventario previsto; cada dependencia
-se incorpora con la fase que la usa, acompañada de tests y actualización del
-lock.
+El archivo raíz ya existe y está bloqueado con `uv.lock`. El paquete instala
+únicamente PyYAML; el grupo `dev` añade pytest y ruff, y el grupo `design` aísla
+DuckDB, Polars y NumPy, que usa la prueba numérica ejecutable. Separar grupos
+mantiene explícito por qué existe cada dependencia y permite que local y CI
+ejecuten exactamente las mismas versiones. Dagster/dbt no se presentan como
+implementados: se incorporan con su fase, pruebas y actualización del lock.
 
 ```toml
 [project]
@@ -139,7 +139,9 @@ FX_LOG_LEVEL=INFO
 ```
 
 > ⚠️ Ninguna clave de API, credencial ni dato personal entra jamás en el repo.
-> `pre-commit` con `detect-secrets` lo comprueba en cada commit.
+> La CI ya rechaza archivos `.env` privados y artefactos de datos. El hook
+> `pre-commit` con `detect-secrets` está **planificado pero todavía no existe**;
+> se añadirá cuando aparezcan credenciales reales o notebooks.
 
 ## 6. Configuración de dbt
 

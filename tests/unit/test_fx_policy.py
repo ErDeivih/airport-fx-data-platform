@@ -41,8 +41,14 @@ def fila(
         "rate": rate,
         "provider_key": provider_key,
         "provider_rate_type": provider_rate_type,
+        "policy_version": 1,
+        "fecha_solicitada": "2026-08-14",
         "fecha_efectiva": fecha_efectiva,
         "fecha_proveedor": fecha_proveedor,
+        "antiguedad_dias_naturales": (
+            (HOY - date.fromisoformat(fecha_efectiva)).days if fecha_efectiva else None
+        ),
+        "es_blended": False,
     }
 
 
@@ -174,6 +180,32 @@ def test_falla_si_el_uso_no_esta_aprobado_para_la_familia(politica):
     )
     with pytest.raises(EsquemaInvalidoError, match="uso RISK_PROXY no permitido"):
         validar([respuesta], politica, proveedor="BAM", pedidas=("MAD",), uso="RISK_PROXY")
+
+
+def test_falla_con_uso_fuera_del_vocabulario(politica):
+    with pytest.raises(EsquemaInvalidoError, match="Uso desconocido.*OPERATIVO"):
+        validar([fila()], politica, uso="OPERATIVO")
+
+
+def test_configuracion_falla_con_uso_fuera_del_vocabulario():
+    cfg = cargar_yaml()
+    cfg["divisas"]["GBP"]["usos_permitidos"] = ["OPERATIVO"]
+    with pytest.raises(ConfiguracionInvalidaError, match="usos desconocidos"):
+        cargar_politica(cfg)
+
+
+def test_falla_si_policy_version_no_coincide(politica):
+    respuesta = fila()
+    respuesta["policy_version"] = 99
+    with pytest.raises(EsquemaInvalidoError, match="policy_version esperada"):
+        validar([respuesta], politica)
+
+
+def test_falla_si_antiguedad_declarada_no_coincide(politica):
+    respuesta = fila()
+    respuesta["antiguedad_dias_naturales"] = 7
+    with pytest.raises(EsquemaInvalidoError, match="no coincide con las fechas"):
+        validar([respuesta], politica)
 
 
 def test_acepta_respuesta_correcta_de_bam(politica):

@@ -7,3 +7,7 @@ class ConfiguracionInvalidaError(ValueError):
 
 class EsquemaInvalidoError(ValueError):
     """La fuente respondió, pero el contenido incumple el contrato."""
+
+
+class EscrituraAtomicaError(OSError):
+    """No se pudo publicar un archivo completo sin poner en riesgo el anterior."""

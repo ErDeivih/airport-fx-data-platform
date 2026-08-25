@@ -27,7 +27,14 @@ from fx.errores import ConfiguracionInvalidaError, EsquemaInvalidoError
 
 ESTADO_APROBADA = "aprobada"
 PROVEEDOR_BLENDED_PREDETERMINADO = "BLENDED"
+USO_REFERENCIA_INFORMATIVA = "INFORMATIONAL_REFERENCE"
+USO_PROXY_RIESGO = "RISK_PROXY"
 USO_SOLO_VALORACION = "VALUATION_ONLY"
+USOS_CONOCIDOS = {
+    USO_REFERENCIA_INFORMATIVA,
+    USO_PROXY_RIESGO,
+    USO_SOLO_VALORACION,
+}
 TIPOS_COMERCIALES = {"counter rate"}
 
 
@@ -89,6 +96,7 @@ def cargar_politica(cfg: Mapping[str, Any]) -> PoliticaFx:
     usos_blended = _conjunto_texto(
         politica_cfg.get("blended_permitido_para", []), "blended_permitido_para"
     )
+    _validar_usos_conocidos(usos_blended, "blended_permitido_para")
     max_default = politica_cfg.get("antiguedad_maxima_dias_naturales_por_defecto")
     _validar_entero_no_negativo(max_default, "antiguedad máxima por defecto")
 
@@ -110,6 +118,7 @@ def cargar_politica(cfg: Mapping[str, Any]) -> PoliticaFx:
         usos = _conjunto_texto(detalle.get("usos_permitidos"), f"{codigo}.usos_permitidos")
         if not usos:
             raise ConfiguracionInvalidaError(f"{codigo}: usos_permitidos no puede estar vacío.")
+        _validar_usos_conocidos(usos, f"{codigo}.usos_permitidos")
         if proveedor.upper() == blended:
             raise ConfiguracionInvalidaError(
                 f"{codigo}: blended no puede ser el proveedor aprobado ordinario."
@@ -166,6 +175,8 @@ def validar_respuesta(
     validación segura hoy.
     """
     pedidas = list(divisas_pedidas)
+    if uso not in USOS_CONOCIDOS:
+        raise EsquemaInvalidoError(f"Uso desconocido {uso!r}; permitidos={sorted(USOS_CONOCIDOS)}.")
     if not pedidas or len(pedidas) != len(set(pedidas)):
         raise EsquemaInvalidoError("divisas_pedidas debe ser una lista no vacía y única.")
     no_aprobadas = sorted(set(pedidas) - set(politica.fuentes))
@@ -210,6 +221,17 @@ def validar_respuesta(
             )
 
         _validar_tasa(fila.get("rate"), divisa)
+        version_fila = fila.get("policy_version")
+        if version_fila != politica.version:
+            raise EsquemaInvalidoError(
+                f"{divisa}: policy_version esperada {politica.version}, recibida {version_fila!r}."
+            )
+        fecha_solicitada_fila = _fecha_fila(fila, "fecha_solicitada", divisa)
+        if fecha_solicitada_fila != fecha_solicitada:
+            raise EsquemaInvalidoError(
+                f"{divisa}: fecha_solicitada de la fila {fecha_solicitada_fila} no coincide "
+                f"con la ejecución {fecha_solicitada}."
+            )
         fecha_efectiva = _fecha_fila(fila, "fecha_efectiva", divisa)
         fecha_proveedor = _fecha_fila(fila, "fecha_proveedor", divisa)
         if fecha_proveedor != fecha_efectiva:
@@ -226,6 +248,14 @@ def validar_respuesta(
             raise EsquemaInvalidoError(
                 f"{divisa}: dato rancio ({antiguedad} días; máximo "
                 f"{fuente.antiguedad_maxima_dias_naturales})."
+            )
+        if fila.get("antiguedad_dias_naturales") != antiguedad:
+            raise EsquemaInvalidoError(
+                f"{divisa}: antiguedad_dias_naturales no coincide con las fechas."
+            )
+        if fila.get("es_blended") is not False:
+            raise EsquemaInvalidoError(
+                f"{divisa}: la serie ordinaria exige es_blended=false explícito."
             )
 
 
@@ -247,6 +277,15 @@ def _conjunto_texto(valor: Any, campo: str) -> set[str]:
 def _validar_entero_no_negativo(valor: Any, campo: str) -> None:
     if isinstance(valor, bool) or not isinstance(valor, int) or valor < 0:
         raise ConfiguracionInvalidaError(f"{campo} debe ser un entero no negativo.")
+
+
+def _validar_usos_conocidos(usos: set[str], campo: str) -> None:
+    desconocidos = sorted(usos - USOS_CONOCIDOS)
+    if desconocidos:
+        raise ConfiguracionInvalidaError(
+            f"{campo} contiene usos desconocidos {desconocidos}; "
+            f"permitidos={sorted(USOS_CONOCIDOS)}."
+        )
 
 
 def _texto_fila(fila: Mapping[str, Any], campo: str, divisa: str) -> str:
