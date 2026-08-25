@@ -1,0 +1,527 @@
+# 02 — Arquitectura
+
+## 1. Vista general
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│  FUENTES EXTERNAS                                                   │
+│  Frankfurter v2 (ECB o proveedor único) · INE FRONTUR/EGATUR (entrada)│
+│  INE ETR/FAMILITUR (viajes al exterior) · AENA (pasajeros, xls)      │
+│  Festivos (holidays + semillas)   Dataestur (gasto, clima)           │
+│  BOE/EUR-Lex (normativa)   [Eurostat avia_paoc · OpenSky, opcional]  │
+└───────────────────────────────┬─────────────────────────────────────┘
+                                │  Python + httpx + tenacity
+                                │  validación Pandera (strict)
+                                ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  🥉 BRONZE   data/bronze/<fuente>/<clave>=<valor>/*.parquet          │
+│  Inmutable. Tal cual llegó + _ingested_at, _source_url, _source_hash │
+└───────────────────────────────┬─────────────────────────────────────┘
+                                │  dbt-core sobre DuckDB
+                                ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  🥈 SILVER   una tabla por fuente. Tipada, deduplicada,             │
+│              códigos ISO, revisiones resueltas.                      │
+└───────────────────────────────┬─────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  🧩 RECONSTRUCCIÓN — IPF  (OP-20)                                    │
+│  marginales FRONTUR (país, CCAA) + semilla EGATUR (CCAA×país)        │
+│  → conjunta país × CCAA → reparto a aeropuerto con cuota AENA        │
+│  Las marginales oficiales se cumplen dentro de tolerancia registrada │
+└───────────────────────────────┬─────────────────────────────────────┘
+                    ┌───────────┴────────────┐
+                    ▼                        ▼
+     ┌──────────────────────────┐   ┌─────────────────────────┐
+     │  🎲 SIMULADOR (Python)   │   │  Calibración: perfiles  │
+     │  agregados → transacc.   │◀──│  diarios, horarios,     │
+     │  reproducible (seed)     │   │  importes, propensión   │
+     └───────────┬──────────────┘   └─────────────────────────┘
+                 │  validación: reagregado ≈ INE (tolerancia declarada)
+                 ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  🥇 GOLD     esquema en estrella                                     │
+│  fct_transacciones · fct_flujos_diarios · fct_saldo_diario           │
+│  dim_fecha · dim_oficina · dim_divisa · dim_pais · dim_cliente        │
+└──────┬───────────────────┬───────────────────┬──────────────────────┘
+       │                   │                   │
+       ▼                   ▼                   ▼
+┌─────────────┐   ┌─────────────────┐   ┌──────────────────────────┐
+│  Power BI   │   │  Forecast +     │   │  AML: reglas + IF + grafo│
+│  (Import)   │   │  newsvendor     │   │  + SHAP                  │
+└─────────────┘   └─────────────────┘   └──────────────────────────┘
+
+           ┌──────────────────────────────────────┐
+           │  RAG normativo (pipeline aparte)     │
+           │  BOE/EUR-Lex → chunks → híbrido      │
+           │  → LLM local → evals (RAGAS)         │
+           └──────────────────────────────────────┘
+
+  Todo orquestado por Dagster (assets particionados, checks, schedules)
+  Todo versionado en git · CI diaria en GitHub Actions
+```
+
+## 2. Principios de diseño
+
+Cinco reglas que resuelven la mayoría de las discusiones de diseño antes de que
+ocurran:
+
+1. **El dato crudo es sagrado.** Bronze no se toca. Todo lo demás es
+   reconstruible.
+2. **Una transformación, un sitio.** Toda la lógica de negocio vive en dbt.
+   Ni en Power Query, ni en el notebook, ni en el script de ingesta.
+3. **Todo proceso es una función de una fecha.** Sin excepciones. Es lo que hace
+   el backfill trivial.
+4. **Fallar ruidosamente.** Un pipeline rojo es barato; un dato silenciosamente
+   erróneo, no.
+5. **Local primero, cloud documentado.** Cero coste, con la traducción a AWS
+   escrita y defendible.
+
+## 3. Decisiones de arquitectura (ADR)
+
+Formato corto: contexto → decisión → alternativas descartadas → consecuencias.
+
+---
+
+### ADR-001 · DuckDB como motor analítico
+
+**Contexto.** Necesitamos ejecutar SQL sobre parquet, con volúmenes de decenas de
+millones de filas, sin coste y sin servidor.
+
+**Decisión.** **DuckDB**, con los parquet en disco como almacenamiento y un
+fichero `.duckdb` para las tablas materializadas.
+
+**Alternativas descartadas.**
+- *PostgreSQL*: excelente base transaccional, pero orientada a filas. Para
+  agregaciones sobre millones de filas es un orden de magnitud más lenta y hay
+  que gestionar el servidor.
+- *Spark local*: la JVM y la complejidad de configuración no se justifican por
+  debajo de ~100 GB. Añadirlo aquí sería *resume-driven development*.
+- *pandas en memoria*: no escala, y sobre todo **no te hace escribir SQL**, que
+  es la habilidad que se evalúa.
+
+**Consecuencias.**
+- ✅ Es un buen análogo conceptual de **Athena**: SQL analítico sobre parquet y
+  poda por particiones. Cambian dialecto, catálogo, concurrencia, seguridad y
+  coste; esas diferencias se prueban antes de una migración.
+- ✅ Se integra con dbt (`dbt-duckdb`), con Polars y con Power BI (ODBC).
+- ⚠️ Un solo proceso escritor a la vez. Irrelevante aquí; conviene saberlo.
+
+---
+
+### ADR-002 · dbt-core para las transformaciones
+
+**Contexto.** Hay que transformar bronze → silver → gold de forma versionable,
+testeable y con dependencias explícitas.
+
+**Decisión.** **dbt-core** (la versión open source, gratis) sobre DuckDB.
+
+**Alternativas descartadas.**
+- *Scripts Python con SQL en strings*: sin linaje, sin tests, sin documentación,
+  orden de ejecución a mano.
+- *SQLMesh*: técnicamente superior en algunos aspectos (gestión de estado, plan
+  de cambios), pero dbt es **el estándar del mercado** y lo que sale en las
+  ofertas de empleo. Aquí eso pesa más que la elegancia.
+
+**Consecuencias.**
+- ✅ Linaje automático, tests declarativos, documentación navegable gratis.
+- ✅ La habilidad se transfiere íntegra a dbt sobre Redshift/Snowflake/BigQuery.
+- ⚠️ Obliga a la disciplina de `ref()`. Es una consecuencia buena.
+
+---
+
+### ADR-003 · Dagster como orquestador
+
+**Contexto.** Necesitamos ejecución programada, particiones diarias/mensuales,
+backfill sobre rangos, reintentos y visibilidad del estado.
+
+**Decisión.** **Dagster**, modelando el pipeline como **activos particionados**.
+
+**Alternativas descartadas.**
+- *cron + scripts*: sin estado, sin backfill, sin reintentos, sin visibilidad.
+  Vale para empezar el día 1; no para el proyecto final.
+- *Airflow*: es lo más demandado en ofertas, pero su modelo de particiones y
+  backfill es más torpe (`catchup`, `execution_date`) y el desarrollo local es
+  más pesado. **Mitigación:** documentar la traducción a Airflow en este mismo
+  documento (sección 7).
+- *Prefect*: buena herramienta, menos tracción en ofertas de empleo españolas.
+
+**Consecuencias.**
+- ✅ Backfill por rango con un botón, y estado por partición.
+- ✅ *Asset checks* → los tests de calidad viven junto al dato.
+- ⚠️ Vocabulario propio (assets, resources, IO managers) que hay que aprender.
+
+---
+
+### ADR-004 · Polars para la ingesta
+
+**Contexto.** Leer respuestas de API y ficheros xlsx, normalizarlos ligeramente y
+escribir parquet.
+
+**Decisión.** **Polars**.
+
+**Alternativas descartadas.**
+- *pandas*: perfectamente válido y más conocido. Polars gana en velocidad,
+  gestión de memoria y —sobre todo— en que su API **te obliga a ser explícito**
+  con los tipos y las transformaciones, lo que evita la clase de bugs sutiles de
+  inferencia de tipos de pandas.
+
+**Consecuencias.**
+- ✅ Lectura/escritura de parquet nativa y rápida.
+- ✅ Se integra con Pandera (`pandera.polars`).
+- ⚠️ Para leer xlsx usa `calamine` por debajo; hay que instalar `fastexcel`.
+- ⚠️ Menos respuestas en StackOverflow que pandas. Su documentación es buena.
+
+---
+
+### ADR-005 · Datos transaccionales sintéticos, calibrados y validados
+
+**Contexto — el problema real del proyecto.** Todo lo público en España sobre
+turismo es **mensual y agregado**: FRONTUR es mensual, los pasajeros de AENA son
+mensuales, el gasto turístico es mensual. Con datos desde ~2015 son ~130
+observaciones por serie. **Con eso no se entrena un forecast diario ni se hace
+detección de anomalías transaccional.** Y no existe —ni existirá— ninguna fuente
+pública de transacciones individuales de cambio de divisa.
+
+**Decisión.** Construir un **simulador de transacciones** que desagrega los
+agregados oficiales reales a nivel de transacción individual, y **validarlo**
+demostrando que al reagregar reproduce las cifras oficiales dentro de una
+tolerancia declarada.
+
+**Alternativas descartadas.**
+- *Quedarse en mensual*: elimina el forecast diario, el análisis horario y todo
+  el proyecto de AML. Reduce el alcance a un dashboard descriptivo.
+- *Usar un dataset de Kaggle sin relación con el dominio*: rompe la coherencia
+  del proyecto, que es su mayor virtud.
+- *Datos puramente aleatorios*: no reproducen la estacionalidad ni las
+  correlaciones, así que el forecast no tendría nada que aprender y los
+  resultados no significarían nada.
+
+**Consecuencias.**
+- ✅ Datos diarios y transaccionales → habilita las fases 4 a 6.
+- ✅ Una sola base alimenta forecasting **y** AML.
+- ✅ Construir y validar un simulador es en sí una habilidad seria: es lo que
+  hicieron los autores de los datasets académicos de AML, precisamente porque los
+  datos reales no son accesibles.
+- ⚠️ **Riesgo de circularidad**: si el simulador genera la demanda con la misma
+  fórmula que el modelo intenta aprender, el forecast acierta por construcción y
+  el resultado no vale nada. **Mitigación obligatoria**, detallada en
+  [`06-simulador.md`](06-simulador.md#7-evitar-la-circularidad): ruido con
+  estructura no trivial, efectos que el modelo no ve, y régimen de datos de test
+  fuera de la calibración.
+- ⚠️ **Obligación de honestidad**: declarado en la primera pantalla del README y
+  en el propio dashboard.
+
+---
+
+### ADR-010 · Inventario bidireccional: compra y venta de divisa
+
+**Contexto.** Para la oficina, un turista extranjero que entrega GBP y recibe
+EUR es una **compra de divisa**: sube el stock de GBP. Un residente que viaja al
+Reino Unido y compra GBP es una **venta de divisa**: baja el stock de GBP. Si se
+mezclan ambos movimientos bajo la palabra «demanda», el sistema puede recomendar
+inventario en la dirección contraria sin lanzar ningún error.
+
+**Decisión.** Modelar y validar por separado:
+
+- `COMPRA_DIVISA`: entradas orgánicas de divisa, aproximadas con
+  FRONTUR/EGATUR;
+- `VENTA_DIVISA`: salidas de stock, aproximadas con ETR/FAMILITUR;
+- reposiciones y retiradas de tesorería, como movimientos distintos;
+- saldo, como ecuación que reconcilia las cuatro clases de movimiento.
+
+El modelo cerrado de *newsvendor* será un **baseline didáctico**. La política
+final se evaluará con simulación temporal, porque las entradas orgánicas, las
+salidas, los plazos de reposición y los límites de caja interactúan.
+
+**Alternativas descartadas.** Usar solo FRONTUR confunde oferta orgánica con
+demanda de venta; usar solo ETR ignora que las compras a turistas también
+reponen stock; compensar ambos agregados antes de simular oculta el orden
+intradiario y puede ocultar rupturas.
+
+**Consecuencias.** Hay dos calibraciones y dos incertidumbres. El dashboard debe
+mostrar ambos flujos y el neto, pero nunca usar solo el neto para medir servicio.
+La tabla exacta de ETR/FAMILITUR se descubre y congela antes del backfill.
+
+---
+
+### ADR-011 · Una serie de referencia homogénea por divisa
+
+**Contexto.** El valor blended de Frankfurter puede combinar decenas de bancos,
+fechas de observación antiguas y tipos de tasa económicamente distintos. Guardar
+la lista de proveedores aporta linaje, pero no convierte la mezcla en una serie
+válida para volatilidad o comparación de margen.
+
+**Decisión.** Frankfurter v2 es la interfaz, no la fuente económica única. Se
+usa ECB para las divisas que cubre y un proveedor único, aprobado y versionado
+por cada exótica. El blended queda fuera de cálculos de riesgo y margen; solo
+puede entrar como fallback de valoración marcado.
+
+**Consecuencias.** El catálogo operativo contiene proveedor, `rate_type`,
+vigencia y antigüedad máxima por divisa. Cambiar de proveedor es una migración de
+serie con análisis de solapamiento, no un fallback automático.
+
+La petición exige simultáneamente `providers=<key>` y `expand=providers`: el
+filtro selecciona la fuente, mientras que la expansión aporta la evidencia para
+demostrarlo. Se guardan `fecha_solicitada` y `fecha_efectiva`; esta última define
+el grano. Cada proveedor conserva su calendario real y las observaciones se
+deduplican por fecha efectiva, no mediante un flag global de días hábiles BCE.
+
+---
+
+### ADR-008 · Reconstruir la conjunta país × aeropuerto con IPF
+
+**Contexto.** El simulador necesita saber cuántos turistas de cada país entran
+por cada aeropuerto. **Ninguna fuente pública lo publica** (verificado el
+19-08-2026): FRONTUR agrupa todo el transporte aéreo en un único valor de «vía de
+acceso». Lo que sí existe son las marginales (turistas por país, turistas por
+CCAA), la conjunta parcial de **gasto** por CCAA × país (EGATUR 24746) y los
+pasajeros por aeropuerto de AENA.
+
+**Decisión.** Reconstruir la conjunta con **IPF (Iterative Proportional
+Fitting)**, usando EGATUR como semilla y las marginales de FRONTUR como
+restricciones, y repartir después CCAA → aeropuerto con la cuota de AENA.
+
+**Alternativas descartadas.**
+- *Reparto proporcional simple* (cada país se reparte entre aeropuertos según el
+  peso del aeropuerto): ignora que cada nacionalidad tiene su patrón territorial
+  —los británicos no se distribuyen como los franceses— y desperdicia la tabla
+  EGATUR, que es un dato oficial.
+- *Reducir el alcance a nivel CCAA*: elimina el problema de tesorería por oficina,
+  que es el núcleo del proyecto.
+- *Inventar la distribución*: descartado por razones obvias.
+
+**Consecuencias.**
+- ✅ Las marginales oficiales se cumplen dentro de la tolerancia definida; solo se estima la
+  estructura interna.
+- ✅ Aporta una técnica poco frecuente en portfolios y muy defendible en
+  entrevista.
+- ⚠️ **Es el cuello de botella del proyecto**: depende de tres fuentes y todo lo
+  posterior cuelga de él.
+- ⚠️ Introduce **tres supuestos** que hay que declarar en el README. Detallados en
+  [`06-simulador §3.0`](06-simulador.md#30-etapa-0--reconstrucción-de-la-conjunta-país--aeropuerto-ipf).
+- ⚠️ Las marginales oficiales rara vez cuadran entre sí (encuestas distintas). El
+  reescalado es necesario y **la magnitud del ajuste debe registrarse**.
+
+---
+
+### ADR-009 · AENA como fuente de tráfico aéreo, no Dataestur
+
+**Contexto.** Hacen falta pasajeros por aeropuerto y mes para repartir la CCAA
+entre sus aeropuertos.
+
+**Decisión.** **AENA**, informes mensuales en **XLS**, sin registro.
+
+**Alternativas descartadas.**
+- *Dataestur*: sus informes de transporte aéreo son **PDF**, proceden de
+  **ForwardKeys** y son una **muestra**, no el tráfico total. Usar una muestra de
+  un proveedor privado como si fuera el universo sería un error de fondo.
+- *Eurostat `avia_par_es`*: sería la mejor fuente (da la ruta), pero dio *timeout*
+  en dos intentos independientes con la API de consulta. Queda como opcional por
+  descarga masiva.
+
+**Consecuencias.**
+- ✅ Fuente oficial, abierta, con serie histórica.
+- ⚠️ **El parseo del XLS es trabajo real**: cabeceras en dos niveles, totales
+  intercalados, notas al pie. Medio día presupuestado.
+- ✅ **Control cruzado gratis**: Eurostat `avia_paoc` (✅ verificado, rápido) da
+  el total nacional. Si la suma de AENA se desvía, hay un bug de parseo.
+
+---
+
+### ADR-006 · Power BI en modo Import sobre gold
+
+**Contexto.** Hay que construir la capa de visualización y el usuario está
+aprendiendo Power BI.
+
+**Decisión.** **Power BI Desktop en modo Import**, leyendo los parquet de `gold/`
+desde carpeta, con **cero transformación en Power Query**.
+
+**Alternativas descartadas.**
+- *DirectQuery sobre DuckDB*: latencia peor, y solo tiene sentido con volúmenes
+  que no caben en memoria o con necesidad de tiempo real. Ninguna aplica.
+- *Streamlit*: útil como complemento para exponer el modelo, pero no sustituye a
+  Power BI, que es el estándar en la empresa española y lo que aparece en las
+  ofertas.
+
+**Consecuencias.**
+- ✅ Rendimiento excelente (VertiPaq en memoria).
+- ✅ Toda la lógica queda en dbt: versionada, testeada, reutilizable desde Python.
+- ⚠️ Requiere refresco explícito. Aceptable en batch diario.
+
+---
+
+### ADR-007 · Local primero, AWS documentado
+
+**Contexto.** El objetivo profesional apunta a un stack AWS (S3, Redshift, EMR,
+Athena, Glue), pero el presupuesto es **0 €**.
+
+**Decisión.** Construir todo en local **con la forma de AWS**, y documentar la
+equivalencia pieza por pieza (sección 8). Opcionalmente, validar con
+**LocalStack** en Docker.
+
+**Alternativas descartadas.**
+- *Desplegar en AWS de verdad*: riesgo de factura sorpresa (Redshift no tiene
+  capa gratuita real; un clúster olvidado son cientos de euros).
+- *Ignorar AWS*: desperdicia la alineación con el objetivo.
+
+**Consecuencias.**
+- ✅ Coste cero, y **los artefactos son los mismos**: parquet particionado es
+  parquet particionado, esté en `data/` o en `s3://`.
+- ✅ En entrevista se defiende mejor «entiendo el modelo de coste de Athena y por
+  eso particiono así» que una demo desplegada sin criterio.
+- ⚠️ No tendrás experiencia con la consola de AWS. Se compensa con LocalStack y,
+  si acaso, con una certificación teórica.
+
+---
+
+## 4. Flujo de datos, paso a paso
+
+### Ejecución diaria (05:30 CET)
+
+| # | Paso | Componente | Idempotente |
+|---|---|---|---|
+| 1 | Descargar tipos de cambio de D-1 | `bronze_tipos_cambio` | ✅ overwrite partición |
+| 2 | Refrescar ventana móvil de **18 meses** de FRONTUR y EGATUR | `bronze_frontur`, `bronze_egatur` | ✅ overwrite por `anio_mes` |
+| 3 | Refrescar ETR/FAMILITUR cuando cambie una publicación | `bronze_etr` | ✅ snapshot por periodo y hash |
+| 4 | Descargar el informe de AENA si hay mes nuevo (control por hash) | `bronze_aena` | ✅ snapshot solo si cambia |
+| 5 | Comprobar si Dataestur publicó fichero nuevo (hash) | `bronze_dataestur_*` | ✅ snapshot solo si cambia |
+| 6 | Validar esquemas (Pandera) | asset checks | — |
+| 7 | `dbt build` (silver + IPF + gold + tests) | dbt | ✅ modelos `table` |
+| 7b | **Reconstrucción IPF país × aeropuerto** | `int_turistas_pais_aeropuerto_mes` | ✅ determinista |
+| 8 | Generar compras y ventas sintéticas del día | `sim_transacciones` | ✅ seed derivada de fecha y flujo |
+| 9 | Recalcular agregados y reconciliar saldos | dbt gold | ✅ |
+| 10 | Ejecutar checks de frescura y volumen | asset checks | — |
+| 11 | Exportar parquet de `gold/` para Power BI | `export_powerbi` | ✅ |
+
+Si cualquier paso falla, los siguientes **no se ejecutan** (dependencias del
+grafo) y el dato antiguo permanece visible en vez de ser sustituido por basura.
+Eso es una decisión consciente: **datos viejos y correctos > datos frescos y
+erróneos**.
+
+### Semanal (domingo)
+
+- Reentrenamiento del forecast y backtesting completo.
+- `dbt snapshot` para las SCD 2.
+- Regeneración de `dbt docs`.
+
+## 5. Estructura del repositorio
+
+```
+fx-aeropuertos/
+├── README.md
+├── pyproject.toml
+├── docs/                        ← esta documentación
+├── data/                        ← en .gitignore, salvo semillas
+│   ├── bronze/
+│   ├── silver/                  ← materializado en DuckDB
+│   ├── gold/
+│   └── fx.duckdb
+├── src/fx/
+│   ├── ingest/                  ← un módulo por fuente
+│   │   ├── frankfurter.py
+│   │   ├── ine.py
+│   │   └── dataestur.py
+│   ├── schemas/                 ← contratos Pandera
+│   ├── sim/                     ← simulador
+│   │   ├── calibrate.py
+│   │   ├── generate.py
+│   │   └── validate.py
+│   ├── forecast/
+│   ├── aml/
+│   ├── rag/
+│   └── definitions.py           ← punto de entrada de Dagster
+├── transform/                   ← proyecto dbt
+│   ├── dbt_project.yml
+│   ├── models/
+│   │   ├── staging/             ← silver
+│   │   ├── marts/               ← gold
+│   │   └── sources.yml
+│   ├── snapshots/
+│   ├── macros/
+│   └── tests/
+├── notebooks/                   ← exploración y validación (numerados)
+├── powerbi/
+│   └── fx_aeropuertos.pbix
+└── .github/workflows/
+    ├── ci.yml                   ← lint + tests en cada push
+    └── daily.yml                ← ejecución diaria
+```
+
+> 💡 **Por qué `src/fx/` y no scripts sueltos**
+> Un paquete instalable (`pip install -e .`) hace que los imports funcionen igual
+> desde el notebook, desde los tests y desde Dagster. Los scripts sueltos con
+> `sys.path.append("..")` son el origen de la mitad de los "en mi máquina
+> funciona".
+
+## 6. Contratos entre componentes
+
+| Productor | Consumidor | Contrato | Garantía |
+|---|---|---|---|
+| Ingesta | Bronze | Esquema Pandera por fuente | Estructura y tipos validados |
+| Bronze | dbt silver | `sources.yml` con tests y freshness | Frescura declarada |
+| dbt silver | **IPF (OP-20)** | Marginales FRONTUR + semilla EGATUR + cuota AENA | Marginales consistentes o reescaladas con registro |
+| **IPF** | Simulador | `int_turistas_pais_aeropuerto_mes` | Cada marginal dentro de tolerancia 0,01 %, sin nulos |
+| ETR/FAMILITUR silver | Simulador | Viajes de residentes por destino/periodo, con unidad y versión | Ancla exclusiva de `VENTA_DIVISA`; desagregación marcada como estimada |
+| Simulador | dbt gold | Eventos con `sentido` y unidades de divisa | Compras y ventas reconciliadas por separado |
+| dbt gold | Power BI | [`05-modelo-de-datos.md`](05-modelo-de-datos.md) §gold | Columnas y grano estables |
+| dbt gold | Forecast | `fct_flujos_diarios` | Serie continua, sin huecos y sentidos separados |
+| dbt gold | AML | `fct_transacciones` | Grano transaccional, con `cliente_id` |
+
+**Regla:** cambiar un contrato requiere su propio commit, con la actualización de
+la doc en el mismo commit. Si el código y la spec divergen, el proyecto ha dejado
+de ser fiable.
+
+## 7. Traducción a Airflow (para la entrevista)
+
+| Dagster | Airflow |
+|---|---|
+| `@asset` con `DailyPartitionsDefinition` | Task en un DAG con `schedule='@daily'`, `catchup=True` |
+| Clave de partición | `{{ ds }}` / `logical_date` |
+| Backfill por rango en la UI | `airflow dags backfill -s ... -e ...` |
+| Dependencia entre assets (implícita por `deps`) | `>>` entre tareas, o `Dataset` (Airflow ≥ 2.4) |
+| `AssetCheck` | Task de validación aguas abajo, o un operador de calidad |
+| `FreshnessPolicy` | SLA + callback |
+
+La idea central es idéntica: **la unidad de trabajo se parametriza por la fecha
+lógica, no por "hoy"**.
+
+## 8. Equivalencia con AWS
+
+Esta tabla es un entregable del proyecto: va en el README y se explica en la
+entrevista.
+
+| Aquí (local, 0 €) | AWS | Notas |
+|---|---|---|
+| `data/bronze/**` parquet particionado Hive | **S3** con rutas equivalentes | El formato se transfiere; hay que validar catálogo, permisos, cifrado y consistencia operativa |
+| DuckDB leyendo parquet con SQL | **Athena** | Mismo modelo mental. Athena cobra por byte escaneado → por eso particionamos |
+| Catálogo implícito de DuckDB | **AWS Glue Data Catalog** + Crawler | El crawler infiere el esquema de las particiones |
+| dbt-duckdb | **dbt-athena** o **dbt-redshift** | El SQL de los modelos apenas cambia |
+| Materializaciones `table` de dbt | Tablas en **Redshift** o CTAS en Athena | |
+| Validación Pandera | **AWS Glue Data Quality** (reglas DQDL) o Deequ | |
+| Dagster local | **MWAA** (Airflow gestionado), **Step Functions** o Dagster+ | |
+| Scripts de ingesta Python | **AWS Lambda** (si < 15 min) o **Glue Python Shell** | |
+| Ficheros parquet de gold | Origen de **QuickSight** o de Power BI vía ODBC | |
+| Ollama local para el RAG | **Amazon Bedrock** | |
+| ChromaDB | **OpenSearch Serverless** con k-NN, o pgvector en RDS | |
+| Secretos en `.env` | **AWS Secrets Manager** / SSM Parameter Store | |
+
+**Cómo se cuenta esto:**
+
+> 🎯 **Entrevista**
+> «Lo construí en local con el mismo modelo mental que un lakehouse en AWS:
+> particionado Hive equivale a S3, DuckDB a Athena, dbt es el mismo dbt cambiando
+> el adaptador. Lo hice así deliberadamente para poder iterar rápido y sin coste,
+> La migración reutiliza los parquet y modelos, pero exige validar IAM, catálogo,
+> dialecto SQL, costes, orquestación y observabilidad.
+> Y particiono por fecha precisamente porque en Athena se paga por byte escaneado.»
+
+**Si quieres tocar AWS real sin gastar:** *LocalStack* (Community) simula S3,
+Lambda y Glue en Docker, gratis. Migra una rama del proyecto a `s3://` con
+`boto3` apuntando al endpoint de LocalStack: aprendes la API real de S3 sin
+cuenta y sin factura.
+
+---
+
+Siguiente: [`03-stack-y-entorno.md`](03-stack-y-entorno.md)

@@ -1,0 +1,9 @@
+[
+  {
+    "date": "2026-08-14",
+    "base": "EUR",
+    "quote": "GBP",
+    "rate": 0.8545,
+    "providers": [{"key": "ECB", "date": "2026-08-14", "rate": 0.8545}]
+  }
+]

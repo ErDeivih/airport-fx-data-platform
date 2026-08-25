@@ -1,0 +1,9 @@
+[
+  {
+    "date": "2026-08-13",
+    "base": "EUR",
+    "quote": "MAD",
+    "rate": 10.7272,
+    "providers": [{"key": "BAM", "date": "2026-08-13", "rate": 10.7272}]
+  }
+]

@@ -1,0 +1,60 @@
+# Política de proveedores FX de OP-01.
+#
+# APRENDIZAJE: Frankfurter v2 es la interfaz, no una fuente económica única.
+# Una tasa solo entra en la serie de referencia cuando proveedor, tipo de tasa,
+# uso y frescura coinciden con este contrato versionado.
+
+version: 1
+verificado_el: 2026-08-24
+
+politica:
+  proveedor_blended: BLENDED
+  blended_implementado: false
+  blended_permitido_para: [VALUATION_ONLY]
+  antiguedad_maxima_dias_naturales_por_defecto: 4
+
+divisas:
+  # ECB: referencia informativa consistente. No es precio ejecutable ni margen contable.
+  GBP: &ecb
+    proveedor: ECB
+    rate_type: reference rate
+    reference_family: ecb_information_reference
+    usos_permitidos: [INFORMATIONAL_REFERENCE, RISK_PROXY]
+    antiguedad_maxima_dias_naturales: 4
+    estado: aprobada
+  USD: *ecb
+  CHF: *ecb
+  SEK: *ecb
+  THB: *ecb
+  TRY: *ecb
+  JPY:
+    <<: *ecb
+    decimales: 0
+    nota: "ISO 4217 define cero unidades menores; no redondear cantidades a céntimos."
+
+  # Familias diferentes: se ingieren como referencia informativa, pero no se
+  # comparan sus spreads con ECB ni alimentan riesgo hasta perfilar el histórico.
+  MAD:
+    proveedor: BAM
+    proveedor_nombre: Bank Al-Maghrib
+    rate_type: transfer rate
+    reference_family: bam_transfer
+    usos_permitidos: [INFORMATIONAL_REFERENCE]
+    antiguedad_maxima_dias_naturales: 5
+    estado: aprobada
+  EGP:
+    proveedor: CBE
+    proveedor_nombre: Central Bank of Egypt
+    rate_type: official rate
+    reference_family: cbe_official
+    usos_permitidos: [INFORMATIONAL_REFERENCE]
+    antiguedad_maxima_dias_naturales: 5
+    estado: aprobada
+
+  # Permanecen visibles, pero cargar_politica no permite pedirlas.
+  AED:
+    estado: pendiente_verificar
+    nota: "Elegir proveedor y entender rate_type antes de aprobar."
+  PEN:
+    estado: pendiente_verificar
+    nota: "Elegir proveedor y entender rate_type antes de aprobar."

@@ -1,0 +1,26 @@
+# Entorno y cachés Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+
+# Datos: ignorar lo generado, conservar futuras semillas reproducibles
+data/*
+!data/seeds/
+data/seeds/*
+!data/seeds/**
+
+# Herramientas y artefactos
+*.duckdb
+target/
+dbt_packages/
+logs/
+.ipynb_checkpoints/
+muestras/
+powerbi/*.pbix
