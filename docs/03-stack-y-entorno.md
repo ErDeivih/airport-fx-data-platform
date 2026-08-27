@@ -60,7 +60,7 @@ dbt --version
 > llegue su extensión. Una actualización es un cambio probado, no un “upgrade”
 > automático.
 
-## 4. `pyproject.toml` actual y crecimiento progresivo
+## 4. `pyproject.toml` real y crecimiento progresivo
 
 El archivo raíz ya existe y está bloqueado con `uv.lock`. El paquete instala
 únicamente PyYAML; el grupo `dev` añade pytest y ruff, y el grupo `design` aísla
@@ -70,55 +70,50 @@ ejecuten exactamente las mismas versiones. Dagster/dbt no se presentan como
 implementados: se incorporan con su fase, pruebas y actualización del lock.
 
 ```toml
+# ESTO ES EL FICHERO REAL, no una previsión. Se copia de pyproject.toml.
 [project]
 name = "fx-aeropuertos"
-version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.13"
 dependencies = [
-    "polars>=1.0",
-    "pyarrow>=16",
-    "duckdb>=1.0",
-    "pandera[polars]>=0.20",
-    "httpx>=0.27",
-    "tenacity>=8.3",
-    "fastexcel>=0.10",          # lectura de xlsx desde Polars
-    "xlrd>=2.0",                # los informes de AENA son .xls (formato antiguo)
-    "numpy>=1.26",              # IPF (OP-20)
-    "python-dotenv>=1.0",
-    "dbt-core>=1.8",
-    "dbt-duckdb>=1.8",
-    "dagster>=1.7",
-    "dagster-webserver>=1.7",
-    "dagster-duckdb>=0.23",
-    "holidays>=0.50",           # calendario de festivos ES por CCAA + países emisores
+    "PyYAML>=6.0,<7",           # única dependencia de producción hoy
 ]
 
-[project.optional-dependencies]
-ml  = ["scikit-learn>=1.5", "lightgbm>=4.3",
-       "statsforecast>=1.7", "mlforecast>=0.13",
-       "hierarchicalforecast>=0.4", "shap>=0.45",
-       "networkx>=3.3", "matplotlib>=3.9"]
-rag = ["sentence-transformers>=3.0", "chromadb>=0.5",
-       "rank-bm25>=0.2", "ragas>=0.1", "pypdf>=4.2",
-       "langchain-text-splitters>=0.2"]
-dev = ["pytest>=8.2", "ruff>=0.5", "ipykernel>=6.29",
-       "jupyterlab>=4.2", "pre-commit>=3.7",
-       "nbstripout>=0.7",       # limpia salidas de notebooks al commitear
-       "detect-secrets>=1.5"]   # hook que impide commitear credenciales
-
-# Opcional: solo si finalmente se integra Eurostat
-euro = ["pyjstat>=2.4"]         # parseo de JSON-stat 2.0
-
-[tool.ruff]
-line-length = 100
-target-version = "py312"
+[dependency-groups]             # PEP 735, no [project.optional-dependencies]
+dev = ["pytest>=8.3,<9", "ruff>=0.12,<1", "mypy>=1.18,<2", "types-PyYAML>=6.0,<7"]
+design = ["duckdb>=1.5,<2", "numpy>=2.5,<3", "polars>=1.44,<2"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "N", "UP", "B", "SIM", "PD"]
+select = ["E", "F", "I", "N", "UP", "B", "SIM"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
+[tool.mypy]
+files = ["src"]
+strict = true
 ```
+
+Se instala con `uv sync --group dev --group design`; **`pip install -e ".[dev]"`
+no funciona**, porque los grupos de PEP 735 no son extras.
+
+**Lo que llegará, con la fase que lo trae.** Nada de esto está instalado hoy, y
+por eso no aparece arriba:
+
+| Dependencia | La trae |
+|---|---|
+| `httpx`, `tenacity` | OP-01, cliente HTTP |
+| `polars`, `pyarrow`, `pandera[polars]` | OP-01, escritura y validación de bronze |
+| `xlrd` (AENA publica `.xls` antiguo), `fastexcel` | OP-04 |
+| `holidays` | calendario de festivos |
+| `dbt-core`, `dbt-duckdb` | Ciclo 2 |
+| `dagster`, `dagster-webserver`, `dagster-duckdb` | Ciclo 1, orquestación |
+| `numpy` (ya en `design`) | OP-20, IPF |
+| `scikit-learn`, `lightgbm`, `statsforecast`, `shap`, `networkx` | Extensiones A y B |
+| `sentence-transformers`, `chromadb`, `rank-bm25` | Extensión C |
+| `pre-commit`, `detect-secrets`, `nbstripout` | cuando haya credenciales o notebooks |
+
+> ⚠️ **Regla de este documento**
+> El bloque de arriba se actualiza **en el mismo commit** que `pyproject.toml`.
+> Una lista de dependencias inventada bajo el rótulo «actual» es peor que no
+> tener ninguna: se estudia y se cree. `scripts/validar_documentacion.py` tiene
+> una puerta que lo comprueba.
 
 > 💡 **Por qué extras separados**
 > `ml` y `rag` arrastran cientos de MB (torch, transformers). Separarlos hace que
@@ -135,7 +130,8 @@ FX_DUCKDB_PATH=./data/fx.duckdb
 FX_ENV=dev                  # dev | prod
 FX_SIM_SEED=20260819        # semilla base del simulador → reproducibilidad
 FX_LOG_LEVEL=INFO
-# Ninguna de las fuentes de datos requiere API key.
+# Ninguna fuente del núcleo (Frankfurter, INE, AENA) requiere API key.
+# Sí las requieren OpenSky (OAuth2) y Kaggle, que son extensiones.
 ```
 
 > ⚠️ Ninguna clave de API, credencial ni dato personal entra jamás en el repo.

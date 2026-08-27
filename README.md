@@ -13,13 +13,29 @@ Ambos flujos se modelan, pronostican y validan por separado.
 
 ## El titular
 
-> Una política de inventario basada en el **cuantil elegido por costes y nivel
-> de servicio** reduce el efectivo inmovilizado un **X %** manteniendo una tasa
-> de demanda atendida del **Y %**, frente a la política heurística de "3 semanas
-> de demanda media".
+> Bajo un régimen de demanda simulado y declarado, una política de inventario
+> basada en el **cuantil elegido por costes y nivel de servicio** reduce el
+> efectivo inmovilizado un **X %** frente al **cuantil empírico rodante**, a
+> **igual tasa de demanda atendida**.
 
-*(X, Y y el cuantil se rellenan al terminar la extensión de forecasting. `p90`
-es un escenario de diseño, no un resultado decidido de antemano.)*
+*(X y el cuantil se rellenan al terminar la extensión de forecasting. `p90` es un
+escenario de diseño, no un resultado decidido de antemano.)*
+
+> ⚠️ **Cómo hay que leer ese número, y por qué está redactado así**
+> Tres condiciones, y ninguna es adorno:
+> 1. **El rival es el cuantil empírico rodante de 91 días**, no la heurística de
+>    "3 semanas de demanda media". Contra esa heurística —mantener 21 días de
+>    stock reponiendo cada 3— gana cualquier política razonable sin necesidad de
+>    modelo, así que el número mediría lo malo que es el comparador.
+> 2. **A igual tasa de demanda atendida.** Comparar capital sin igualar el
+>    servicio es comparar dos puntos distintos de la frontera y quedarse con el
+>    que conviene. El cuantil se barre hasta igualar el servicio del rival.
+> 3. **El ahorro depende de la dispersión diaria de la demanda, y esa dispersión
+>    la fija el simulador**, no una fuente pública: no existe ninguna que observe
+>    la demanda diaria de efectivo en divisa. Por eso X se publica **como función
+>    de esa dispersión** —un rango declarado— y con intervalo de confianza, nunca
+>    como un número suelto. Ver [`docs/06 §7`](docs/06-simulador.md) y
+>    [`docs/08 §5`](docs/08-forecasting.md).
 
 ---
 
@@ -75,6 +91,7 @@ de OP-01 ya existe y se reproduce con:
 uv sync --group dev --group design
 uv run ruff format --check .
 uv run ruff check .
+uv run mypy
 uv run pytest -q
 uv run python -X utf8 scripts/validar_documentacion.py
 ```
@@ -89,9 +106,8 @@ uv run --group design python -X utf8 scripts/validar_diseno.py
 ## Arranque previsto tras crear el entorno de la Fase 1
 
 ```bash
-# 1. Entorno
-uv venv && source .venv/bin/activate     # o python -m venv .venv
-uv pip install -e ".[dev]"
+# 1. Entorno (los grupos de PEP 735 NO son extras: `pip install -e ".[dev]"` falla)
+uv sync --group dev --group design
 
 # 2. Backfill histórico (una vez; empieza con un alcance reducido)
 dagster asset materialize --select "bronze_*" -f src/fx/definitions.py \
@@ -132,13 +148,16 @@ pieza) y [`11-roadmap`](docs/11-roadmap.md) (qué hacer el lunes por la mañana)
 
 ## Estado real
 
-El repositorio está en **Fase 1, OP-01**. Ya contiene paquete Python mínimo,
-política versionada, fixtures reales mínimas y un normalizador estricto que
-separa fecha solicitada y efectiva y exige atribución expandida. Incluye una
-primitiva de escritura atómica y CI reproducible. Aún no
-realiza peticiones HTTP ni escribe bronze; tampoco existen dbt o Power BI. El
-siguiente incremento es guardar el snapshot del catálogo y construir el cliente
-HTTP sobre este contrato antes de persistir o hacer backfill.
+El repositorio está en **Fase 1, OP-01**. Contiene paquete Python mínimo,
+política versionada, fixtures mínimas y un normalizador estricto que separa fecha
+solicitada y efectiva y exige atribución expandida. El guardián semántico valida
+en dos modos —ingesta diaria y backfill— y mide la frescura en días hábiles del
+proveedor. Incluye una primitiva de escritura atómica, tipos comprobados con
+`mypy --strict` y CI reproducible.
+
+Aún **no** realiza peticiones HTTP ni escribe bronze; no existen dbt ni Power BI.
+El siguiente incremento es guardar el snapshot de `/v2/providers` y construir el
+cliente HTTP sobre este contrato antes de persistir o hacer backfill.
 
 ## Coste
 

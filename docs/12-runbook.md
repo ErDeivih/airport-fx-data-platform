@@ -1,5 +1,14 @@
 # 12 — Runbook operativo
 
+> ⚠️ **Este runbook describe el sistema que habrá, no el que hay.**
+> Hoy **ninguno** de sus comandos funciona: no existen `transform/`, ni
+> `src/fx/definitions.py`, ni tablas gold, y ni Dagster ni dbt están instalados.
+> Se escribe por adelantado a propósito —pensar la operación antes de construirla
+> es parte del diseño—, pero conviene no confundirlo con documentación de algo
+> operativo. Lo que sí funciona hoy está en
+> [`ESTADO-DEL-PROYECTO.md`](../ESTADO-DEL-PROYECTO.md) y en las puertas del
+> README. Cada comando se verifica y se marca como vigente cuando su fase llega.
+
 > Cómo se ejecuta el sistema y qué hacer cuando falla. Un runbook es una señal
 > de madurez: demuestra que has pensado en la operación, no solo en construir.
 

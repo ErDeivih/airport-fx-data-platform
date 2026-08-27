@@ -76,7 +76,7 @@ versión de política**. La serie diaria rellenada para valoración se genera ap
 | `fecha_proveedor` | `DATE` | Fecha dentro de `providers[0]`; debe coincidir con `fecha_efectiva` |
 | `provider_rate_type` | `VARCHAR` | `reference rate`, `transfer rate`…; significado económico trazado |
 | `reference_family` | `VARCHAR` | Familia metodológica; define qué comparaciones están permitidas |
-| `policy_version` | `VARCHAR` | Versión del mapa divisa → proveedor |
+| `policy_version` | `INTEGER` | Versión del mapa divisa → proveedor; entero, igual que en `config/fx_sources.yml` |
 | `uso_permitido` | `VARCHAR[]` | `RISK_PROXY`, `INFORMATIONAL_REFERENCE`; `VALUATION_ONLY` para fallback excepcional |
 | `variacion_pct_1obs` | `DECIMAL(10,6)` | Entre observaciones consecutivas de la misma política |
 | `volatilidad_30obs` | `DECIMAL(10,6)` | Sin valores rellenados ni cambio silencioso de proveedor |
@@ -86,7 +86,7 @@ versión de política**. La serie diaria rellenada para valoración se genera ap
 `tipo_eur > 0`; proveedor igual al configurado; ECB para toda divisa cubierta
 por la política primaria; `fecha_proveedor = fecha_efectiva`; antigüedad entre
 `fecha_solicitada` y `fecha_efectiva` dentro del máximo;
-`provider_rate_type is not null`; `BLENDED_FALLBACK` nunca entra en volatilidad
+`provider_rate_type is not null`; el proveedor `BLENDED` nunca entra en volatilidad
 ni spread/margen. No se exige una fila
 por día natural en la tabla observada.
 

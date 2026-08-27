@@ -58,11 +58,25 @@ Cada operación tiene la misma ficha:
 
 | | |
 |---|---|
-| **Entrada** | Fecha/rango + `config/fx_sources.yml` versionado |
+| **Entrada** | Fecha (modo `INGESTA_DIARIA`) o rango (modo `BACKFILL`) + `config/fx_sources.yml` + `config/frankfurter_providers.json` |
 | **Salida** | `bronze/tipos_cambio/provider=<key>/fecha_efectiva=YYYY-MM-DD/data.parquet` |
 | **Garantiza** | Una fila por observación efectiva del proveedor aprobado; fecha solicitada, fecha efectiva, atribución, tipo de tasa y versión de política presentes |
 | **Idempotente** | ✅ overwrite de partición con rename atómico |
 | **Depende de** | Nada |
+| **Modos** | `INGESTA_DIARIA` y `BACKFILL`; ver [ADR-014](02-arquitectura.md#adr-014--op-01-valida-en-dos-modos-diario-y-backfill) |
+
+**Modo de validación (parámetro explícito, no inferido):**
+
+| | `INGESTA_DIARIA` | `BACKFILL` |
+|---|---|---|
+| Petición | `?date=` | `?from=…&to=` |
+| Clave de unicidad | `divisa` | `(fecha_efectiva, divisa)` |
+| Cobertura exigida | el conjunto pedido | el conjunto pedido **en cada día publicado** |
+| Frescura | se comprueba en días hábiles del proveedor | no aplica |
+
+**Uso de la ingesta diaria:** `INFORMATIONAL_REFERENCE`. Es el destino analítico
+por defecto de la serie de referencia; `RISK_PROXY` solo lo declara quien vaya a
+calcular volatilidad, y solo para las divisas que lo tengan aprobado.
 
 **Flujo:**
 
@@ -81,7 +95,9 @@ el **destino analítico** de la fila.
 1. Leer y validar el mapa divisa → proveedor. ECB es el primario cuando cubre;
    cada exótica lleva un proveedor único aprobado (por ejemplo, BAM para MAD
    tras perfilar su `transfer rate`). `rate_type: null`, uso no permitido o
-   estado distinto de `approved` impiden materializar silver de referencia.
+   estado distinto de `aprobada` impiden materializar silver de referencia. Un
+   estado fuera del vocabulario (`aprobada`, `pendiente_verificar`) aborta la
+   carga: excluir una divisa en silencio es peor que no arrancar.
 2. Agrupar divisas por proveedor y construir una petición por grupo:
    `GET /v2/rates?from={desde}&to={hasta}&base=EUR&quotes=...&providers={key}&expand=providers`.
 3. Llamar con `httpx`, timeout 30 s, reintento con *backoff* exponencial (3 intentos).
@@ -91,10 +107,15 @@ el **destino analítico** de la fila.
    en el JSON. Enriquecer/validar `rate_type` contra un snapshot de
    `/v2/providers` y la configuración aprobada.
 5. Separar `fecha_solicitada` de `fecha_efectiva`; exigir que la fecha/tasa
-   superior coincidan con `providers[0]`. Calcular frescura con la efectiva.
+   superior coincidan con `providers[0]`. La frescura se calcula sobre la
+   efectiva y **en días hábiles del calendario del proveedor**, no en naturales:
+   en naturales, cualquier lunes es un dato de tres días y cualquier puente un
+   falso «dato rancio».
 6. Añadir `_ingested_at`, `_source_url`, `_source_hash`, `_pipeline_version` y
    `policy_version`.
-7. Validar con `TiposCambioBronze` (Pandera, `strict=True`).
+7. Validar con `TiposCambioBronze` (Pandera, `strict=True`). Los importes viajan
+   como `DECIMAL` serializado a texto y `policy_version` como entero: el contrato
+   de `04-fuentes` y el código emiten lo mismo.
 8. Escribir a `.tmp` y renombrar.
 
 **Falla si:**
@@ -102,7 +123,8 @@ el **destino analítico** de la fila.
 | Causa | Acción |
 |---|---|
 | 429 | Backoff; si persiste, bajar concurrencia |
-| Divisa ausente en un día sin publicación | No inventar observación; la vista de valoración podrá imputar con marca y edad |
+| Divisa ausente en un día sin publicación | No inventar observación: ese día simplemente no trae filas. La vista de valoración podrá imputar con marca y edad |
+| Divisa ausente en un día que **sí** trajo otras divisas | Fallar: el día llegó incompleto, que es el fallo silencioso que buscamos |
 | Divisa ausente en todo el rango esperado | Fallar el lote y diagnosticar cobertura/proveedor; no eliminarla del catálogo automáticamente |
 | Proveedor, `rate_type` o política cambiados | Fallar. Requiere cambio versionado y análisis de solapamiento |
 | `rate_type` nulo o metodología desconocida | Rechazo automático; identificar el proveedor no basta para entender la magnitud |
@@ -110,7 +132,7 @@ el **destino analítico** de la fila.
 | Observación demasiado antigua | Fallar para referencia; no ocultarla asignándole la fecha de consulta |
 | Falta `providers` en la respuesta | Fallar: indica que faltó `expand=providers`; nunca inferir la atribución |
 | Fecha/tasa superior distinta de `providers[0]` | Fallar: el significado no es inequívoco |
-| Respuesta con varios proveedores | Fallar la referencia. Solo se admite como `BLENDED_FALLBACK` explícito y `VALUATION_ONLY` |
+| Respuesta con varios proveedores | Fallar la referencia. El proveedor `BLENDED` solo se admite declarado explícitamente y con uso `VALUATION_ONLY`, y hoy su validador no está implementado, así que se rechaza |
 | Esquema inesperado | Fallo ruidoso. Revisar `04-fuentes` y actualizar spec + código juntos |
 
 > ⚠️ **La trampa de esta operación es silenciosa**: si pides una divisa que la
@@ -119,8 +141,8 @@ el **destino analítico** de la fila.
 > cobertura por rango, fecha efectiva, atribución y antigüedad,
 > no solo HTTP 200 y forma del JSON.
 
-**Backfill:** la misma función usa rangos y particiona por fecha efectiva y
-proveedor. Antes del backfill completo se mide solapamiento y cobertura de cada
+**Backfill:** la misma función, con `modo=BACKFILL` y el rango pedido, particiona
+por fecha efectiva y proveedor. Antes del backfill completo se mide solapamiento y cobertura de cada
 serie. Nunca se encadena ECB histórico con blended reciente como si fuese una
 sola serie.
 
@@ -499,7 +521,15 @@ bueno que sea el MASE. Es una condición de parada, no un aviso.
 
 | Frecuencia | Operaciones |
 |---|---|
-| **Diaria (05:30)** | OP-01 · comprobar nuevas publicaciones · OP-10 · recalcular OP-20/30…32 si cambian entradas · OP-40…42 |
+| **Diaria (17:30 CET)** | OP-01 · comprobar nuevas publicaciones · OP-10 · recalcular OP-20/30…32 si cambian entradas · OP-40…42 |
+
+> 💡 **Por qué a las 17:30 y no a las 05:30**
+> El BCE publica sus tipos de referencia a media tarde. Una ejecución de madrugada
+> trae siempre el dato del día anterior, lo que además choca con el umbral de
+> antigüedad del runbook. Ejecutar después de la publicación es lo que hace que la
+> comprobación de frescura signifique algo. BAM y CBE tienen su propio horario y
+> su propio calendario: mientras no estén perfilados, su desfase se absorbe con el
+> margen de días hábiles del catálogo.
 | **Semanal (domingo)** | OP-11 snapshots · OP-50 reentrenamiento · OP-51 · regenerar docs |
 | **Mensual** | OP-02/03/AENA si publican · OP-06 cuando corresponda · verificar endpoints · revisar deriva |
 | **Manual** | OP-02a · OP-33 · OP-60 · OP-70 |

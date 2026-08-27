@@ -92,7 +92,7 @@ de las fuentes públicas observadas mide transacciones reales de una oficina.
 Frankfurter tiene **dos APIs con cobertura muy distinta**, y elegir mal invalida
 medio proyecto.
 
-**v1 — solo las divisas de referencia del BCE: 31.**
+**v1 — solo las divisas de referencia del BCE: 30.**
 
 ```
 GET https://api.frankfurter.dev/v1/2026-08-14?base=EUR&symbols=GBP,USD,MAD
@@ -101,7 +101,8 @@ GET https://api.frankfurter.dev/v1/2026-08-14?base=EUR&symbols=GBP,USD,MAD
 {"amount":1.0,"base":"EUR","date":"2026-08-14","rates":{"GBP":0.8545,"USD":1.1567}}
 ```
 👉 **MAD no aparece.** No da error: simplemente lo omite. El listado completo de
-v1 (`/v1/currencies`) devuelve exactamente estas 31:
+🔒 Recontado el 27-08-2026 contra el endpoint: v1 (`/v1/currencies`) devuelve
+exactamente estas **30** (EUR incluido; BGN ya no aparece):
 
 ```
 AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF IDR ILS INR ISK JPY
@@ -123,7 +124,7 @@ GET https://api.frankfurter.dev/v2/rates?date=2026-08-14&base=EUR&quotes=GBP,MAD
 > ⚠️ **Trampa silenciosa**
 > Una operadora de aeropuertos opera **dirham marroquí, peso argentino, dólar
 > jamaicano, sol peruano**… Con v1 esas divisas desaparecen sin previo aviso, tu
-> universo se reduce a 31, y el análisis de "divisas exóticas" —que es una parte
+> universo se reduce a 30, y el análisis de "divisas exóticas" —que es una parte
 > jugosa del proyecto— deja de tener sentido. **Usamos la API v2 como acceso,
 > pero no usamos su valor blended como referencia por defecto.**
 
@@ -156,7 +157,7 @@ GET https://api.frankfurter.dev/v2/rates?date=2026-08-14&base=EUR&quotes=GBP,MAD
 | Estructura | objeto con dict `rates` | **array plano** de `{date, base, quote, rate}` |
 | Parámetro de filtro | `symbols` | **`quotes`** |
 | Ruta histórica | `/v1/{fecha}` | `/v2/rates?date={fecha}` |
-| Cobertura | 31 | 201 |
+| Cobertura | 30 | 201 |
 
 La forma de v2 es además **la que ya queremos**: formato largo (*tidy*), listo
 para escribir en parquet sin pivotar.
@@ -168,12 +169,43 @@ para escribir en parquet sin pivotar.
 | Día concreto | `/v2/rates?date=YYYY-MM-DD&base=EUR&quotes=...&providers={key}&expand=providers` |
 | **Rango (para backfill)** | `/v2/rates?from=YYYY-MM-DD&to=YYYY-MM-DD&base=EUR&quotes=...&providers={key}&expand=providers` |
 | Catálogo de divisas | `/v2/currencies` (⚠️ ver aviso abajo) |
+| **Catálogo de proveedores** | `/v2/providers` — de aquí sale el `rate_type` de cada proveedor |
 | Atribución | añadir `expand=providers` |
 | Serie de un proveedor | añadir `providers=ECB` u otro proveedor elegido |
 | Último dato | `/v2/rates?base=EUR&quotes=...` |
 
 **Formatos:** JSON (por defecto), CSV (sufijo `.csv`), NDJSON (cabecera
 `Accept: application/x-ndjson`).
+
+### El snapshot de proveedores
+
+`rate_type` **no viaja en la respuesta de tipos**: se enriquece contra el catálogo
+de proveedores. Ese catálogo no se consulta en cada ejecución —cambiaría bajo los
+pies del pipeline sin dejar rastro—, sino que se guarda como snapshot versionado:
+
+| | |
+|---|---|
+| Ruta | `config/frankfurter_providers.json` |
+| Contenido | respuesta cruda de `/v2/providers`, más `_fetched_at` y `_source_url` |
+| Se versiona | sí, en Git: es parte del contrato, no un dato |
+| Se refresca | a mano, y el cambio se revisa como cualquier otro cambio de contrato |
+| Falla si | un proveedor aprobado desaparece del snapshot, o su `rate_type` cambia |
+
+Un cambio de `rate_type` en el origen es un cambio de magnitud económica. Que
+obligue a un commit revisable, y no a un `if` silencioso, es la única forma de
+enterarse.
+
+### Dos modos de petición, dos formas de validar
+
+| | Ingesta diaria | Backfill |
+|---|---|---|
+| Endpoint | `?date=` | `?from=…&to=` |
+| Filas por divisa | una | una **por día publicado** |
+| Clave de unicidad | `divisa` | `(fecha_efectiva, divisa)` |
+| Frescura | se comprueba | no aplica: el objeto es el pasado |
+
+Están implementados como modos explícitos en `validar_respuesta`
+([ADR-014](02-arquitectura.md#adr-014--op-01-valida-en-dos-modos-diario-y-backfill)).
 
 ### ⚠️ El catálogo de la API no es el catálogo operativo
 
@@ -272,23 +304,70 @@ consulta ECB devolvió una única observación `0,8545` del propio 14-08-2026.
 
 La configuración se versiona; nunca se deduce de qué proveedor respondió ese día:
 
+El fichero real es [`config/fx_sources.yml`](../config/fx_sources.yml) y sus
+claves son estas. Lo que no esté aquí, `cargar_politica` lo rechaza: una clave
+que nadie lee es una instrucción que nunca se ejecuta.
+
 ```yaml
-# config/fx_sources.yml (contrato futuro; ejemplos a perfilar antes del backfill)
-GBP:
-  provider: ECB
-  rate_type: reference rate
-  reference_family: ecb_information_reference
-  allowed_uses: [RISK_PROXY, INFORMATIONAL_REFERENCE]
-  max_staleness_business_days: 2
-  status: approved
-MAD:
-  provider: BAM
-  rate_type: transfer rate
-  reference_family: bam_transfer
-  allowed_uses: [INFORMATIONAL_REFERENCE]
-  max_staleness_business_days: 3
-  status: approved_after_profile
+politica:
+  proveedor_blended: BLENDED
+  blended_implementado: false
+  blended_permitido_para: [VALUATION_ONLY]
+  antiguedad_maxima_dias_habiles_por_defecto: 3
+
+divisas:
+  GBP: &ecb                     # ancla YAML: las demás divisas del BCE la reutilizan
+    estado: aprobada            # aprobada | pendiente_verificar
+    proveedor: ECB
+    proveedor_nombre: European Central Bank
+    rate_type: reference rate
+    reference_family: ecb_information_reference
+    usos_permitidos: [INFORMATIONAL_REFERENCE, RISK_PROXY]
+    antiguedad_maxima_dias_habiles: 3
+    fin_de_semana: [5, 6]       # lunes=0; el calendario es del proveedor
+  JPY:
+    <<: *ecb                    # mismo proveedor y calendario que GBP
+    decimales: 0                # ISO 4217: el yen no tiene unidades menores
+  MAD:
+    estado: aprobada
+    proveedor: BAM
+    rate_type: transfer rate
+    reference_family: bam_transfer
+    usos_permitidos: [INFORMATIONAL_REFERENCE]
+    antiguedad_maxima_dias_habiles: 4
+    fin_de_semana: [5, 6]
+  EGP:
+    estado: aprobada
+    proveedor: CBE              # Banco Central de Egipto; `official rate`
+    rate_type: official rate
+    reference_family: cbe_official
+    usos_permitidos: [INFORMATIONAL_REFERENCE]
+    antiguedad_maxima_dias_habiles: 4
+    fin_de_semana: [4, 5]       # viernes y sábado: la semana egipcia no es la europea
+  AED:
+    estado: pendiente_verificar
+    nota: "Elegir proveedor y entender rate_type antes de aprobar."
 ```
+
+> ⚠️ **Un estado mal escrito no es un error de estilo**
+> Antes, cualquier valor distinto de `aprobada` —`approved`, `Aprobada`— sacaba la
+> divisa del backfill **sin decir nada**. Ahora el vocabulario de estados es
+> cerrado y cualquier otro valor aborta la carga. Es la clase de fallo que este
+> proyecto persigue: el que no da error.
+
+> 💡 **Por qué días hábiles y no naturales**
+> El BCE no publica fines de semana ni festivos TARGET. Medir la antigüedad en
+> días naturales convierte cualquier lunes en un dato de tres días y cualquier
+> puente en un falso «dato rancio» que aborta la ingesta sin que nada esté roto.
+> Lo que importa no es cuántas veces ha amanecido, sino **cuántas publicaciones se
+> han perdido**. Los festivos del proveedor todavía no están modelados: por eso los
+> límites llevan margen, y la limitación está declarada aquí y en el código.
+
+**EGP / CBE — verificación pendiente.** La divisa está aprobada en el catálogo con
+`official rate`, pero su calendario de publicación y su histórico **no se han
+perfilado** (el calendario egipcio incluye festivos móviles). Hasta entonces su
+uso queda en `INFORMATIONAL_REFERENCE`: no alimenta riesgo ni comparación de
+margen.
 
 Para cada entrada se valida que el proveedor existe, cubre el par, su observación
 no supera la antigüedad permitida y su `rate_type` coincide con el aprobado. Un
@@ -302,8 +381,8 @@ margen los tipos que ya incorporan condiciones comerciales (`counter rate`,
 por ejemplo BOJA) o cuya metodología no se haya entendido. `official`,
 `transfer`, `indicative`, `FIX`, `commercial bank` y `weighted average` son
 familias distintas: estar identificadas no las hace comparables. La configuración
-añade `reference_family`, `allowed_uses`, `max_staleness_business_days` y
-`status`; solo `status: approved` entra en silver de referencia.
+añade `reference_family`, `usos_permitidos`, `antiguedad_maxima_dias_habiles` y
+`estado`; solo `estado: aprobada` entra en silver de referencia.
 
 Fuente metodológica: [tipos de referencia del BCE](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
 
@@ -315,17 +394,20 @@ class TiposCambioBronze(pa.DataFrameModel):
     fecha_efectiva: Series[str]    # fecha de observación devuelta
     base:  Series[str]   = pa.Field(isin=["EUR"])
     quote: Series[str]   = pa.Field(str_length={"min_value": 3, "max_value": 3})
-    rate:  Series[float] = pa.Field(gt=0)
+    # Dinero y tipos: DECIMAL serializado como texto, NUNCA float. El
+    # normalizador emite str(Decimal) por eso mismo; ver docs/05 §0.
+    rate:  Series[str]
     provider_key: Series[str]  # ECB, BAM...; política explícita, no inferida
     fecha_proveedor: Series[str]  # igual a fecha_efectiva
-    provider_rate: Series[float]
+    provider_rate: Series[str]
     provider_rate_type: Series[str]
-    policy_version: Series[str]
+    policy_version: Series[int]   # entero, igual que en config/fx_sources.yml
     antiguedad_dias_naturales: Series[int]
     es_blended: Series[bool] = pa.Field(isin=[False])
     _ingested_at: Series[pa.DateTime]
     _source_url:  Series[str]
     _source_hash: Series[str]
+    _pipeline_version: Series[str]
     class Config:
         strict = True
         unique = ["fecha_efectiva", "base", "quote", "provider_key", "policy_version"]
