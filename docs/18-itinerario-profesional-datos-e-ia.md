@@ -32,20 +32,40 @@ proyecto las prioridades son:
 | **P2** | CI, observabilidad, cloud y comunicación | Runbook, linaje y dashboard |
 | **P3** | Forecasting, AML, RAG y MLOps/LLMOps | Extensiones medidas tras publicar el núcleo |
 
+**Fuera del alcance de este proyecto, y por tanto fuera de esta tabla:**
+inferencia y A/B testing, estructuras de datos y complejidad algorítmica, y redes
+neuronales desde dentro. Son competencias reales; simplemente este proyecto no
+las ejercita, y tenerlas listadas sin evidencia produce falsa tranquilidad. Si
+interesan, se estudian aparte y se dice que se estudiaron aparte.
+
 ## 2. Orden de aprendizaje recomendado
 
 Cada bloque tiene una evidencia concreta. No pases al siguiente porque hayas
 visto vídeos: pásalo cuando puedas producir y defender su evidencia.
 
-| Bloque | Qué aprender | Evidencia aquí |
-|---|---|---|
-| A. Fundamentos | Terminal, Git, Python, entornos, HTTP, JSON/CSV/Parquet, SQL | Ingesta de una fuente con test y commit legible |
-| B. Ingeniería de datos | Modelado, calidad, idempotencia, particiones, backfill, orquestación | Fase 1–2 terminada y reproducible |
-| C. Analítica | Estrella, grano, DAX, visualización y comunicación | Dashboard Power BI que responde preguntas de negocio |
-| D. Estadística y forecasting | Distribuciones, series temporales, validación temporal, coste de error | Baselines y política de inventario evaluada en euros |
-| E. ML clásico | Features, desbalanceo, clasificación/anomalía, explicabilidad | Detector AML con métricas adecuadas |
-| F. IA generativa | Embeddings, RAG, evaluación, seguridad y observabilidad | RAG que cita fuentes y sabe abstenerse |
-| G. Producción cloud | IAM, secretos, almacenamiento, coste, CI/CD e IaC | Una migración pequeña y documentada a cloud o LocalStack |
+| Bloque | Qué aprender | Dónde se practica | Evidencia aquí |
+|---|---|---|---|
+| A. Fundamentos | Terminal, Git, Python, entornos, HTTP, JSON/CSV/Parquet, SQL | Ciclo 0.5 | Ingesta de una fuente con test y commit legible |
+| B. Ingeniería de datos | Modelado, calidad, idempotencia, particiones, backfill, orquestación | Ciclos 1 y 2 | Pipeline reproducible y operado |
+| C. Analítica | Estrella, grano, DAX, visualización y comunicación | Ciclo 0.5 (primer contacto) y Ciclo 4 | Dashboard Power BI que responde preguntas de negocio |
+| D. Estadística y forecasting | Distribuciones, series temporales, validación temporal, coste de error | Ciclo 3B y Extensión A | Baselines y política de inventario evaluada en euros |
+| E. ML clásico | Features, desbalanceo, clasificación/anomalía, explicabilidad | Extensión B | Detector AML con métricas adecuadas |
+| F. IA generativa | Embeddings, RAG, evaluación, seguridad y observabilidad | Extensión C | RAG que cita fuentes y sabe abstenerse |
+| G. Producción cloud | IAM, secretos, almacenamiento, coste, CI/CD e IaC | **Sin ciclo asignado — ver aviso** | Una migración pequeña y documentada a cloud o LocalStack |
+
+> ⚠️ **Una competencia sin ciclo asignado es una competencia que no se adquiere**
+> El bloque G y el SQL avanzado estaban declarados como prioritarios y no tenían
+> ni una sola tarea en el roadmap. Dos correcciones, ya aplicadas en
+> [`11-roadmap.md`](11-roadmap.md):
+> - **SQL avanzado** tiene ahora un *cuaderno SQL* por ciclo: diez consultas sobre
+>   los datos propios con su `EXPLAIN` leído y comentado. Empieza por la más
+>   natural del proyecto: `fct_saldo_diario` es un saldo acumulado, o sea **una
+>   función de ventana de libro de texto**, y hasta ahora no se nombraba como tal.
+> - **Cloud** sigue sin ciclo, y por eso hay que decidirlo explícitamente: o entra
+>   como un bloque de 15–25 h después de publicar el MVP (una tabla gold en S3 o
+>   MinIO, una consulta Athena, y un documento de IAM, coste y vuelta atrás), o se
+>   declara fuera de alcance. Lo que no puede seguir es figurar como P2 sin que
+>   nadie la haga.
 
 ### El mínimo viable para buscar prácticas o un puesto junior
 
@@ -174,17 +194,22 @@ sigue siendo humana y auditable.
 
 ## 6. Cambios de alcance para que el proyecto enseñe de verdad
 
-1. **MVP de 12–16 semanas a 10–15 h/semana.** Las primeras cinco fases se
-   publican al concluir el primer ciclo; AML y RAG son dos extensiones separadas.
+1. **El MVP son los ciclos 0.5 a 4 de [`11-roadmap.md`](11-roadmap.md), ~30
+   semanas a 12,5 h/semana.** Forecasting, AML y RAG son extensiones separadas que
+   se publican aparte. Y hay una publicación **antes**: la rebanada vertical de la
+   semana 3.
 2. **Empieza pequeño:** 5 aeropuertos, 8–10 divisas y 24 meses. Amplía solo
    cuando el pipeline sea reproducible. El volumen no es una señal de calidad.
 3. **Convierte cada fase en una pregunta de entrevista.** Escribe una breve
    nota: problema, decisión, evidencia, limitación y siguiente mejora.
 4. **Separa lo real, estimado y sintético en cada tabla, visual y resultado.**
    La transparencia ya es un punto fuerte del diseño y debe mantenerse.
-5. **Añade observabilidad desde la Fase 1:** número de filas, fecha máxima,
-   porcentaje de nulos, cobertura de países/divisas y enlace a fallos. La página
-   de calidad de Power BI debe salir de esos datos, no de texto manual.
+5. **Observabilidad desde el Ciclo 1, con operación propia (OP-12):** número de
+   filas, fecha máxima, porcentaje de nulos, cobertura de países/divisas y enlace
+   a fallos, **escritos a una tabla en cada ejecución**. La página de calidad de
+   Power BI sale de esos datos, no de texto manual. Antes esto estaba declarado
+   como requisito y no lo producía ninguna operación: la página de calidad no
+   habría tenido de dónde salir.
 6. **No implementes cloud por decoración.** Cuando el MVP sea estable, migra
    una ingesta y una tabla a un entorno de prueba o LocalStack; documenta IAM,
    coste, secretos y cómo volver atrás.
@@ -218,7 +243,10 @@ las librerías.
 1. Antes de una operación, escribe entrada, salida, grano, fallos y prueba.
 2. Durante el cambio, alterna código, consulta SQL y lectura de la evidencia.
 3. Al cerrar, revisa el diff, ejecuta el criterio de hecho y escribe bitácora.
-4. Una vez por semana, explica una decisión sin notas y resuelve una consulta.
+4. Al cerrar cada ciclo, **graba dos minutos de audio** diciendo la sección «Para
+   la entrevista» de tu última entrada de bitácora, sin leerla. No hay que
+   publicarlo: escucharlo una vez es el ejercicio. Un hábito que no deja artefacto
+   no se puede saber si se hizo, y por eso se deja de hacer.
 5. Cada dos semanas, mejora una evidencia visible del portfolio.
 
 ## 8. Fuentes de aprendizaje primarias
