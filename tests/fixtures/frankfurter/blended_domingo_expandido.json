@@ -5,8 +5,8 @@
     "quote": "GBP",
     "rate": 0.85511,
     "providers": [
-      {"key": "ECB", "date": "2026-08-14", "rate": 0.85383},
-      {"key": "CBE", "date": "2026-08-16", "rate": 0.85406}
+      {"key": "ECB", "date": "2026-08-14", "rate": 0.8545},
+      {"key": "BOE", "date": "2026-08-16", "rate": 0.85572}
     ]
   }
 ]

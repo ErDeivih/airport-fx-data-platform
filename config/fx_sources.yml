@@ -3,6 +3,13 @@
 # APRENDIZAJE: Frankfurter v2 es la interfaz, no una fuente económica única.
 # Una tasa solo entra en la serie de referencia cuando proveedor, tipo de tasa,
 # uso y frescura coinciden con este contrato versionado.
+#
+# FRESCURA EN DÍAS HÁBILES (decidido el 2026-08-27): la antigüedad máxima se mide
+# en días hábiles del calendario del proveedor, no en días naturales. Medirla en
+# naturales convertía cualquier lunes en un dato de tres días y cualquier puente
+# en un falso "dato rancio" que abortaba la ingesta sin que nada estuviera roto.
+# Los festivos del proveedor (TARGET, Eid) todavía no están modelados: por eso
+# los límites llevan margen y la limitación está declarada aquí y en el código.
 
 version: 1
 verificado_el: 2026-08-24
@@ -11,17 +18,19 @@ politica:
   proveedor_blended: BLENDED
   blended_implementado: false
   blended_permitido_para: [VALUATION_ONLY]
-  antiguedad_maxima_dias_naturales_por_defecto: 4
+  antiguedad_maxima_dias_habiles_por_defecto: 3
 
 divisas:
   # ECB: referencia informativa consistente. No es precio ejecutable ni margen contable.
   GBP: &ecb
+    estado: aprobada
     proveedor: ECB
+    proveedor_nombre: European Central Bank
     rate_type: reference rate
     reference_family: ecb_information_reference
     usos_permitidos: [INFORMATIONAL_REFERENCE, RISK_PROXY]
-    antiguedad_maxima_dias_naturales: 4
-    estado: aprobada
+    antiguedad_maxima_dias_habiles: 3
+    fin_de_semana: [5, 6]  # sábado y domingo; lunes=0 en date.weekday()
   USD: *ecb
   CHF: *ecb
   SEK: *ecb
@@ -35,21 +44,24 @@ divisas:
   # Familias diferentes: se ingieren como referencia informativa, pero no se
   # comparan sus spreads con ECB ni alimentan riesgo hasta perfilar el histórico.
   MAD:
+    estado: aprobada
     proveedor: BAM
     proveedor_nombre: Bank Al-Maghrib
     rate_type: transfer rate
     reference_family: bam_transfer
     usos_permitidos: [INFORMATIONAL_REFERENCE]
-    antiguedad_maxima_dias_naturales: 5
-    estado: aprobada
+    antiguedad_maxima_dias_habiles: 4
+    fin_de_semana: [5, 6]
   EGP:
+    estado: aprobada
     proveedor: CBE
     proveedor_nombre: Central Bank of Egypt
     rate_type: official rate
     reference_family: cbe_official
     usos_permitidos: [INFORMATIONAL_REFERENCE]
-    antiguedad_maxima_dias_naturales: 5
-    estado: aprobada
+    antiguedad_maxima_dias_habiles: 4
+    fin_de_semana: [4, 5]  # viernes y sábado: la semana laboral egipcia no es la europea
+    nota: "Pendiente de documentar en docs/04 §Frankfurter antes de subir su uso a RISK_PROXY."
 
   # Permanecen visibles, pero cargar_politica no permite pedirlas.
   AED:

@@ -7,6 +7,25 @@ Si el proceso falla antes, el archivo anterior continúa intacto.
 Este módulo no conoce Polars ni Parquet. Quien llama aporta una función que
 escribe el temporal; así la garantía se prueba ahora sin adelantar dependencias
 ni acoplarla a un formato concreto.
+
+LÍMITES DE LA GARANTÍA (conviene tenerlos delante, porque casi nadie los declara):
+
+- **Atomicidad no es durabilidad.** ``os.replace`` publica el nombre de una vez,
+  pero sin ``fsync`` del fichero antes y del **directorio** después, un corte de
+  corriente puede dejar un nombre nuevo apuntando a contenido truncado, o perder
+  el propio renombrado. Aquí se hacen los dos.
+- **La unidad atómica es un fichero, no un directorio.** Un ``rename`` sobre un
+  directorio solo funciona si el destino está vacío. Por eso en este proyecto
+  cada partición es **un único** parquet: publicar atómicamente una partición de
+  N ficheros no se hace con renombrados, se hace con un formato de tabla
+  (Iceberg, Delta) que confirma un manifiesto.
+- **Windows.** ``os.replace`` va por ``MoveFileExW``: falla con ``PermissionError``
+  si el destino está abierto por otro proceso (Power BI leyendo ``gold/``, un
+  antivirus). En POSIX ese caso funciona sin más.
+- **Sistemas de ficheros de red y almacenamiento de objetos.** NFS y SMB no dan
+  la garantía de extremo a extremo, y **S3 no tiene renombrado**: es COPY+DELETE,
+  dos operaciones. La regla "una partición = un fichero" es lo que permite que un
+  único ``PutObject`` siga siendo la publicación cuando esto viva en la nube.
 """
 
 from __future__ import annotations
@@ -51,6 +70,7 @@ def escribir_archivo_atomico(
         with temporal.open("rb+") as archivo:
             os.fsync(archivo.fileno())
         os.replace(temporal, destino)
+        _sincronizar_directorio(destino.parent)
     except Exception as exc:
         temporal.unlink(missing_ok=True)
         if isinstance(exc, EscrituraAtomicaError):
@@ -74,3 +94,22 @@ def ruta_particion_hive(
             raise ValueError(f"Valor de partición inseguro para {clave}: {valor!r}.")
         ruta /= f"{clave}={valor}"
     return ruta
+
+
+def _sincronizar_directorio(directorio: Path) -> None:
+    """Persiste la entrada de directorio creada por ``os.replace``.
+
+    Sin esto, el contenido está a salvo pero el nombre nuevo puede perderse en un
+    corte de corriente. En Windows no se puede abrir un directorio como fichero,
+    así que la llamada se omite: allí la garantía la da el propio sistema.
+    """
+    try:
+        descriptor = os.open(directorio, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)

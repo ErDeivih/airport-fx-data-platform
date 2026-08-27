@@ -11,8 +11,11 @@ import yaml
 
 from fx.errores import ConfiguracionInvalidaError, EsquemaInvalidoError
 from fx.ingest.fx_policy import (
+    MODO_BACKFILL,
+    MODO_DIARIO,
     agrupar_por_proveedor,
     cargar_politica,
+    dias_habiles_entre,
     leer_politica,
     validar_respuesta,
 )
@@ -35,6 +38,7 @@ def fila(
     fecha_efectiva: str | None = "2026-08-14",
     fecha_proveedor: str | None = "2026-08-14",
     rate: object = "0.8545",
+    fecha_solicitada: date = HOY,
 ) -> dict:
     return {
         "quote": quote,
@@ -42,24 +46,46 @@ def fila(
         "provider_key": provider_key,
         "provider_rate_type": provider_rate_type,
         "policy_version": 1,
-        "fecha_solicitada": "2026-08-14",
+        "fecha_solicitada": fecha_solicitada.isoformat(),
         "fecha_efectiva": fecha_efectiva,
         "fecha_proveedor": fecha_proveedor,
         "antiguedad_dias_naturales": (
-            (HOY - date.fromisoformat(fecha_efectiva)).days if fecha_efectiva else None
+            (fecha_solicitada - date.fromisoformat(fecha_efectiva)).days if fecha_efectiva else None
         ),
         "es_blended": False,
     }
 
 
-def validar(filas, politica, *, proveedor="ECB", pedidas=("GBP",), uso="INFORMATIONAL_REFERENCE"):
+def dia(fecha: str, quote: str = "GBP", *, solicitada: date = HOY) -> dict:
+    """Fila de una divisa para un día concreto del rango, como la devuelve un backfill."""
+    return fila(
+        quote,
+        fecha_efectiva=fecha,
+        fecha_proveedor=fecha,
+        fecha_solicitada=solicitada,
+    )
+
+
+def validar(
+    filas,
+    politica,
+    *,
+    proveedor="ECB",
+    pedidas=("GBP",),
+    uso="INFORMATIONAL_REFERENCE",
+    modo=MODO_DIARIO,
+    rango=None,
+    fecha_solicitada=HOY,
+):
     validar_respuesta(
         filas,
         proveedor_esperado=proveedor,
         divisas_pedidas=pedidas,
-        fecha_solicitada=HOY,
+        fecha_solicitada=fecha_solicitada,
         politica=politica,
         uso=uso,
+        modo=modo,
+        rango=rango,
     )
 
 
@@ -227,4 +253,165 @@ def test_yaml_con_lista_de_usos_duplicada_falla():
         "INFORMATIONAL_REFERENCE",
     ]
     with pytest.raises(ConfiguracionInvalidaError, match="duplicados"):
+        cargar_politica(cfg)
+
+
+# ── Dos modos de petición ───────────────────────────────────────────────────
+# El backfill usa el endpoint de rango: cada divisa aparece una vez por día
+# publicado. Antes de separar los modos, esa respuesta era imposible de validar.
+
+
+def test_backfill_acepta_la_misma_divisa_en_varios_dias(politica):
+    filas = [dia("2026-08-12"), dia("2026-08-13"), dia("2026-08-14")]
+    validar(filas, politica, modo=MODO_BACKFILL, rango=(date(2026, 8, 12), HOY))
+
+
+def test_backfill_exige_declarar_el_rango_pedido(politica):
+    with pytest.raises(EsquemaInvalidoError, match="exige el rango"):
+        validar([dia("2026-08-13")], politica, modo=MODO_BACKFILL)
+
+
+def test_backfill_rechaza_una_fecha_fuera_del_rango(politica):
+    with pytest.raises(EsquemaInvalidoError, match="fuera del rango"):
+        validar(
+            [dia("2026-08-13"), dia("2026-08-01")],
+            politica,
+            modo=MODO_BACKFILL,
+            rango=(date(2026, 8, 12), HOY),
+        )
+
+
+def test_backfill_detecta_un_dia_al_que_le_falta_una_divisa(politica):
+    filas = [
+        dia("2026-08-13", "GBP"),
+        dia("2026-08-13", "USD"),
+        dia("2026-08-14", "GBP"),  # el 14 llegó incompleto: falta USD
+    ]
+    with pytest.raises(EsquemaInvalidoError, match=r"el 2026-08-14; faltan=\['USD'\]"):
+        validar(
+            filas,
+            politica,
+            pedidas=("GBP", "USD"),
+            modo=MODO_BACKFILL,
+            rango=(date(2026, 8, 13), HOY),
+        )
+
+
+def test_backfill_sigue_detectando_el_mismo_dia_repetido(politica):
+    with pytest.raises(EsquemaInvalidoError, match="duplicadas"):
+        validar(
+            [dia("2026-08-13"), dia("2026-08-13")],
+            politica,
+            modo=MODO_BACKFILL,
+            rango=(date(2026, 8, 12), HOY),
+        )
+
+
+def test_backfill_no_aplica_frescura_porque_su_objeto_es_el_pasado(politica):
+    """Un dato de 2019 es antiguo por definición: es justo lo que se quiere cargar."""
+    validar(
+        [dia("2019-01-03", solicitada=HOY)],
+        politica,
+        modo=MODO_BACKFILL,
+        rango=(date(2019, 1, 1), HOY),
+    )
+
+
+def test_diario_sigue_aplicando_frescura(politica):
+    with pytest.raises(EsquemaInvalidoError, match="dato rancio"):
+        validar([dia("2019-01-03")], politica)
+
+
+def test_diario_no_admite_rango(politica):
+    with pytest.raises(EsquemaInvalidoError, match="no admite rango"):
+        validar([fila()], politica, rango=(date(2026, 8, 12), HOY))
+
+
+def test_modo_fuera_del_vocabulario(politica):
+    with pytest.raises(EsquemaInvalidoError, match="Modo desconocido"):
+        validar([fila()], politica, modo="LO_QUE_SEA")
+
+
+# ── Frescura en días hábiles ────────────────────────────────────────────────
+
+
+def test_un_puente_ya_no_se_confunde_con_un_dato_rancio(politica):
+    """Jueves publicado, martes consultado: 5 días naturales pero 2 hábiles.
+
+    Con la medida en días naturales esto abortaba la ingesta cada Semana Santa y
+    cada Navidad sin que nada estuviera roto.
+    """
+    martes = date(2026, 8, 18)
+    validar(
+        [fila(fecha_efectiva="2026-08-13", fecha_proveedor="2026-08-13", fecha_solicitada=martes)],
+        politica,
+        fecha_solicitada=martes,
+    )
+
+
+def test_una_semana_de_silencio_si_es_dato_rancio(politica):
+    lunes = date(2026, 8, 10)
+    with pytest.raises(EsquemaInvalidoError, match="4 días hábiles"):
+        validar(
+            [
+                fila(
+                    fecha_efectiva="2026-08-03",
+                    fecha_proveedor="2026-08-03",
+                    fecha_solicitada=lunes,
+                )
+            ],
+            politica,
+            fecha_solicitada=lunes,
+        )
+
+
+def test_dias_habiles_ignoran_el_fin_de_semana_del_proveedor():
+    viernes, lunes = date(2026, 8, 14), date(2026, 8, 17)
+    assert dias_habiles_entre(viernes, lunes, frozenset({5, 6})) == 0
+    # Semana laboral egipcia: el domingo sí es hábil y el viernes no.
+    assert dias_habiles_entre(viernes, lunes, frozenset({4, 5})) == 1
+    # Lunes a viernes de la misma semana: martes, miércoles y jueves.
+    assert dias_habiles_entre(date(2026, 8, 10), viernes, frozenset({5, 6})) == 3
+    # Intervalo invertido o vacío: cero, sin excepción.
+    assert dias_habiles_entre(lunes, viernes, frozenset({5, 6})) == 0
+
+
+# ── El YAML es un contrato, no un saco de claves ────────────────────────────
+
+
+def test_estado_mal_escrito_falla_en_vez_de_excluir_la_divisa_en_silencio():
+    cfg = cargar_yaml()
+    cfg["divisas"]["GBP"]["estado"] = "approved"
+    with pytest.raises(ConfiguracionInvalidaError, match="estado 'approved' desconocido"):
+        cargar_politica(cfg)
+
+
+def test_clave_desconocida_en_una_divisa_se_rechaza():
+    cfg = cargar_yaml()
+    cfg["divisas"]["GBP"]["max_staleness_business_days"] = 2
+    with pytest.raises(ConfiguracionInvalidaError, match="claves desconocidas"):
+        cargar_politica(cfg)
+
+
+def test_clave_desconocida_en_la_raiz_se_rechaza():
+    cfg = cargar_yaml()
+    cfg["divisa"] = {}
+    with pytest.raises(ConfiguracionInvalidaError, match="raíz del YAML: claves desconocidas"):
+        cargar_politica(cfg)
+
+
+def test_los_decimales_de_jpy_llegan_a_la_politica(politica):
+    assert politica.fuentes["JPY"].decimales == 0
+    assert politica.fuentes["GBP"].decimales is None
+
+
+def test_el_calendario_del_proveedor_llega_a_la_politica(politica):
+    assert politica.fuentes["EGP"].fin_de_semana == frozenset({4, 5})
+    assert politica.fuentes["GBP"].fin_de_semana == frozenset({5, 6})
+
+
+def test_un_proveedor_no_puede_tener_dos_calendarios():
+    cfg = cargar_yaml()
+    cfg["divisas"]["USD"] = dict(cfg["divisas"]["USD"], fin_de_semana=[4, 5])
+    with pytest.raises(ConfiguracionInvalidaError, match="dos calendarios distintos"):
         cargar_politica(cfg)
