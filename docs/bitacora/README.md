@@ -178,6 +178,11 @@ def ajustar_ipf(
 | 003 | [Crear el guardián de OP-01](003-crear-el-guardian-de-op01.md) | 1 | 2026-08-24 |
 | 004 | [Fijar procedencia y fecha efectiva de OP-01](004-fijar-procedencia-y-fecha-efectiva.md) | 1 | 2026-08-25 |
 | 005 | [Integrar cadena, CI y escritura atómica](005-integrar-cadena-ci-y-escritura-atomica.md) | 1 | 2026-08-25 |
-| 004 | [Fijar procedencia y fecha efectiva de OP-01](004-fijar-procedencia-y-fecha-efectiva.md) | 1 | 2026-08-25 |
+| 006 | [Cerrar la auditoría: dos modos, días hábiles y un plan realista](006-cerrar-la-auditoria.md) | 1 | 2026-08-27 |
 
 *(se va rellenando)*
+
+> ⚠️ **Este índice se relee.** Llegó a tener la entrada 004 duplicada durante
+> varias sesiones sin que nadie lo notara, que es la señal de que la bitácora se
+> estaba escribiendo sin volver a mirarla. Añadir la fila es parte de cerrar la
+> entrada, no un trámite posterior.

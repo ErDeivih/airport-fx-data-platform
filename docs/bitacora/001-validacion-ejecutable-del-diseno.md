@@ -134,4 +134,4 @@ divisa habría estado infravalorado un 16 %.
 
 ---
 
-Siguiente entrada: `002-ingesta-frankfurter.md` (semana 1).
+Siguiente entrada: [`002-consolidar-estado-y-direccion-del-inventario.md`](002-consolidar-estado-y-direccion-del-inventario.md).

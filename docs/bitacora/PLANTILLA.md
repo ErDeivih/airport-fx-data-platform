@@ -3,7 +3,12 @@
 **Fecha:** AAAA-MM-DD
 **Fase:** N
 **Operaciones tocadas:** OP-XX, OP-YY
-**Tiempo:** ~Xh
+**Tiempo:** ~Xh  ← **obligatorio, sin excepción**
+
+> ⚠️ **El campo `Tiempo` no es decorativo y es el primero que se cae.**
+> Las entradas 002 a 005 lo perdieron, y con él la única forma de saber que el
+> roadmap iba a tres veces su estimación. Se anota siempre, aunque sea a ojo:
+> «~2 h» vale; dejarlo en blanco, no.
 
 ---
 
@@ -65,3 +70,15 @@ mientras lo tienes fresco: dentro de tres meses no te acordarás del detalle que
 lo hacía interesante.
 
 > «...»
+
+---
+
+## 8. Al cerrar un ciclo del roadmap (solo en esas entradas)
+
+- [ ] Autoevaluación de [`01-conceptos-fundamentales.md`](../01-conceptos-fundamentales.md#autoevaluación)
+      respondida por escrito, sin mirar, **más una pregunta nueva por cada ADR nuevo**
+- [ ] `git grep -n "APRENDIZAJE\|TRAMPA\|DECISIÓN" src/` pegado aquí: es el
+      resumen de lo aprendido que ya has ido dejando en el código
+- [ ] Horas reales del ciclo frente a las previstas. **Si superan 1,5×, se recorta
+      el alcance del ciclo siguiente antes de empezarlo**
+- [ ] Dos minutos de audio diciendo la sección «Para la entrevista» sin leerla

@@ -129,4 +129,4 @@ devolvió **todo** lo que pedí?».
 
 ---
 
-Siguiente entrada: `001-ingesta-frankfurter.md` (semana 1).
+Siguiente entrada: [`001-validacion-ejecutable-del-diseno.md`](001-validacion-ejecutable-del-diseno.md).
