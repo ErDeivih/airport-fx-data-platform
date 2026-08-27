@@ -16,17 +16,40 @@ modernos razonan sobre activos ("¿está fresco el dato?") en vez de sobre tarea
 **Backfill.** Rellenar el histórico ejecutando el pipeline sobre fechas pasadas,
 con el mismo código que la ejecución diaria.
 
-**Bronze / Silver / Gold.** Las tres capas del medallón: crudo inmutable → limpio
-por fuente → modelo de negocio.
+**Atomicidad / durabilidad.** Atómico: la operación ocurre entera o no ocurre
+(un `os.replace` publica un nombre de una vez). Duradero: una vez confirmada,
+sobrevive a un corte de corriente, lo que exige `fsync`. Son propiedades
+**distintas**: lo atómico puede perderse si no es duradero.
+
+**Bronze / Silver / Gold.** Las tres capas por responsabilidad: bronze refleja la
+fuente sin lógica de negocio; silver limpia y tipa **una fuente por tabla**; gold
+cruza fuentes y modela el negocio. Lo que las separa es **qué está prohibido en
+cada una**, no dónde están los ficheros.
 
 **Clave natural (NK).** El identificador de negocio del origen (el código de
 oficina). Puede cambiar o reutilizarse.
 
-**Clave subrogada (SK).** Un entero sin significado de negocio, generado por ti.
-Estable, rápido en joins, y necesario para las SCD 2.
+**Clave subrogada (SK).** Un identificador sin significado de negocio, generado
+por ti. Estable, rápido en joins y necesario para las SCD 2. Suele ser un entero;
+en modelos distribuidos (Data Vault) se usan hashes, precisamente para no depender
+de una secuencia central.
 
-**Contrato de datos.** La especificación de qué garantiza una tabla: columnas,
-tipos, unicidad, frescura. Permite construir encima con confianza.
+**Contrato de datos.** Qué garantiza una tabla —columnas, tipos, unicidad,
+frescura— **más** quién la posee, quién la consume, cómo se versiona y cómo se
+deprecia un cambio. Sin esas cuatro últimas cosas no es un contrato: es un
+`schema.yml`.
+
+**Data interval (fecha lógica).** El periodo que procesa una ejecución, distinto
+de la hora en la que arranca: la ejecución del día D procesa D-1. Confundir
+"fecha de ejecución" con "fecha del dato" es el error clásico de orquestación, y
+el motivo de que Airflow renombrara `execution_date` a `logical_date`.
+
+**Dimensión conformada.** La misma dimensión, con las mismas claves, compartida
+por varios hechos o *marts*. Es lo que permite comparar métricas entre modelos.
+
+**Dimensión degenerada.** Un identificador de negocio que vive **en la tabla de
+hechos y no tiene tabla de dimensión**: el número de factura, de ticket o de
+transacción. Si tiene tabla y clave foránea, no es degenerada.
 
 **dbt.** Herramienta que convierte `SELECT`s en tablas, gestiona dependencias,
 ejecuta tests y genera linaje. El estándar de la capa de transformación.
@@ -34,34 +57,63 @@ ejecuta tests y genera linaje. El estándar de la capa de transformación.
 **ELT / ETL.** Cargar-y-transformar vs. transformar-y-cargar. ELT es el paradigma
 actual: el almacenamiento es barato y los motores columnares son rápidos.
 
-**Esquema en estrella.** Modelo con una tabla de hechos rodeada de dimensiones.
-Lo que Power BI espera.
+**Effectively-once.** Reintentar una operación **idempotente** tantas veces como
+haga falta (*at-least-once*) produce el mismo efecto que haberla hecho exactamente
+una vez. Es la respuesta correcta a "¿cómo garantizas que no se duplica?".
 
-**Fuga de datos (leakage).** Usar información que no estaba disponible en el
-momento de la predicción. Métricas fantásticas, producción desastrosa.
+**Esquema en estrella.** Una tabla de hechos rodeada de dimensiones
+**desnormalizadas** (un solo salto de join). Si las dimensiones se normalizan en
+sub-tablas, es un copo de nieve.
 
-**Grano.** Qué representa exactamente una fila de una tabla de hechos. Se declara
-antes de crear la tabla.
+**Fuga de datos (leakage).** Que el modelo vea información que no debería. La
+variante **temporal** es usar algo no disponible en el momento de la predicción;
+la variante de **objetivo** es una variable derivada de la propia etiqueta, sin
+componente temporal. Métricas fantásticas, producción desastrosa.
+
+**Grano.** Qué representa exactamente una fila de una tabla. Se declara antes de
+crear la tabla, en una frase y en presente.
+
+**Iceberg / Delta / Hudi.** Formatos de **tabla**: una capa de metadatos encima de
+los parquet que confirma los cambios mediante un manifiesto. Aportan
+transacciones ACID, viaje en el tiempo y evolución de esquema, y resuelven el
+problema de publicar atómicamente una partición de varios ficheros. Este proyecto
+prescinde de ellos porque cada partición es un solo fichero (ADR-012).
+
+**Idempotencia vs. determinismo.** Idempotente: repetir la operación deja el
+mismo estado. Determinista respecto a la entrada: la misma entrada produce la
+misma salida. Cuando la fuente **revisa** un dato, reejecutar produce un estado
+nuevo: eso no es perder idempotencia, es **convergencia a la fuente**.
 
 **Idempotencia.** Ejecutar N veces = ejecutar una vez. La propiedad que hace
 seguros el backfill y el reproceso.
 
-**JSON-stat.** Formato estándar para datos estadísticos con dimensiones. Lo usa
-Eurostat.
+**JSON-stat.** Formato estándar para datos estadísticos con dimensiones. Lo usan
+el INE y Eurostat.
 
 **Late-arriving data.** Datos que llegan después de que su periodo se haya
-cerrado, o que se revisan. Obliga a recargar ventanas móviles.
+cerrado. Ojo: en vocabulario Kimball un *late-arriving fact* obliga a apuntarlo a
+la versión SCD 2 **vigente en su fecha de evento**, no a la actual. Es un problema
+distinto de la **revisión** de una cifra ya publicada, que se resuelve con
+ventanas móviles y vintages.
+
+**Medallón.** El nombre que da Databricks a la organización por capas de
+responsabilidad creciente. En dbt se llama *staging / intermediate / marts*; en
+otras casas, *landing / cleansed / curated*.
+
+**MERGE (upsert).** Insertar lo nuevo y actualizar lo existente en una sola
+operación, por clave. Es la alternativa al overwrite de partición cuando el
+almacén admite escrituras.
 
 **Linaje.** El grafo de dependencias entre datasets. Sirve para depurar hacia
 atrás y para análisis de impacto hacia delante.
 
-**Medallón.** La arquitectura de tres capas bronze/silver/gold.
+**Partición.** Subdivisión de un dataset por el valor de una o varias columnas,
+de forma que cada trozo se puede leer o reescribir por separado. No exige
+carpetas: puede ser lógica (rangos en PostgreSQL, `PARTITION BY` en BigQuery).
 
-**Partición.** Subdivisión física de un dataset, normalmente por fecha, en
-carpetas `columna=valor`. Unidad de reescritura y de poda de lecturas.
-
-**Parquet.** Formato columnar, comprimido y tipado. El estándar del
-almacenamiento analítico.
+**Parquet.** Formato **híbrido** (PAX): filas agrupadas en *row groups*, y dentro
+de cada uno los datos por columnas, en páginas. Comprimido y tipado. Esa
+estructura es la que explica el salto de bloques.
 
 **Particionado Hive.** La convención `columna=valor` en los nombres de carpeta,
 que los motores interpretan como columnas.
@@ -69,8 +121,18 @@ que los motores interpretan como columnas.
 **Poda de particiones (partition pruning).** Descartar ficheros sin abrirlos
 gracias al nombre de la carpeta. Lo que abarata Athena.
 
-**Predicate pushdown.** Empujar el filtro hasta el nivel de lectura para saltarse
-bloques de datos. Parquet lo permite con sus estadísticas por *row group*.
+**Predicate pushdown.** Empujar el filtro hasta la capa de lectura, en vez de
+leerlo todo y filtrar después. Es general (también lo hacen JDBC o Spark contra su
+fuente). En Parquet su consecuencia es el ***row-group skipping***: descartar
+bloques gracias a las estadísticas, **siempre que los datos estén ordenados por
+esa columna al escribir**.
+
+**Projection pushdown.** Leer solo las columnas necesarias. La ventaja principal
+del formato columnar, y la que más se nota.
+
+**Reconciliación (contra una fuente externa).** Comprobar que un agregado propio
+coincide con una cifra publicada por un tercero. Es el control de calidad más
+potente que existe, porque valida contra algo que no controlas.
 
 **SCD (Slowly Changing Dimension).** Cómo se trata un atributo dimensional que
 cambia. Tipo 1 sobrescribe; **tipo 2** crea una fila nueva con vigencias y
@@ -79,10 +141,22 @@ conserva la historia.
 **Small files problem.** Miles de ficheros diminutos: el coste de abrirlos domina
 sobre el de leerlos.
 
-**Snapshot (dbt).** Mecanismo de dbt que implementa SCD tipo 2 automáticamente.
+**Snapshot (dbt).** Mecanismo de dbt que materializa una SCD tipo 2. Con dos
+avisos: solo captura lo que ve **cuando se ejecuta** (un cambio que va y vuelve
+entre ejecuciones no existe), y es el único artefacto con estado acumulativo, es
+decir, el único que no se reconstruye borrando y reejecutando.
+
+**Tabla puente (bridge).** Tabla que resuelve una relación muchos-a-muchos entre
+un hecho y una dimensión, o entre dos dimensiones: `br_festivo_ccaa` (fecha ×
+CCAA) evita meter en `dim_fecha` una columna que no es del grano del día.
 
 **Vintage.** La versión de un dato tal como se conocía en una fecha. Necesario
-para entrenar modelos sin fuga por revisiones.
+para entrenar modelos sin fuga por revisiones, y exige conservar los snapshots
+descargados, no sobrescribirlos.
+
+**Watermark (high-water mark).** Marca del último dato procesado, para pedir solo
+lo posterior. No sirve con fuentes que **revisan sin cambiar el timestamp**, que
+es el caso del INE: de ahí que aquí se use una ventana móvil de 18 meses.
 
 **IPF (Iterative Proportional Fitting).** También *raking* o algoritmo RAS.
 Reconstruye una tabla de contingencia cuando conoces sus marginales pero no la
@@ -127,19 +201,26 @@ modelos estándar fallan con ellas.
 razón de reentrenar.
 
 **Isolation Forest.** Detector de anomalías que aísla los puntos raros con
-particiones aleatorias. Rápido y sin supuestos de distribución.
+particiones aleatorias. Rápido y sin supuesto de forma de la distribución, pero
+sí con supuestos: que las anomalías son **pocas y globalmente distintas**. Degrada
+con anomalías locales y con muchas variables irrelevantes.
 
 **Kaggle / M5.** La competición de forecasting de referencia; de ahí sale la
 práctica del modelo global con LightGBM.
 
-**MASE.** Error absoluto medio escalado por el del naive. Independiente de la
-escala y **funciona con ceros**, a diferencia de MAPE.
+**MASE.** Error absoluto medio escalado por el del naive (declara cuál: simple o
+estacional) **medido dentro de la muestra de entrenamiento**. Independiente de la
+escala y admite ceros en el numerador, a diferencia de MAPE. ⚠️ Queda
+**indefinido** si la serie de entrenamiento es constante o todo ceros — el caso
+justo de una divisa exótica en un aeropuerto regional.
 
 **MinT.** Método de reconciliación jerárquica que reparte los residuos
 minimizando la traza de la matriz de covarianzas.
 
 **Modelo global.** Un único modelo entrenado sobre todas las series, con
-identificadores como variables. Gana casi siempre al modelo-por-serie.
+identificadores como variables. Gana al modelo-por-serie cuando hay **muchas
+series relacionadas** que comparten patrón (el régimen de M5). Con pocas series
+heterogéneas o histórico corto puede perder: no es una regla universal.
 
 **Newsvendor.** Problema clásico de decidir una cantidad bajo demanda incierta
 con costes asimétricos. Su solución es un cuantil.

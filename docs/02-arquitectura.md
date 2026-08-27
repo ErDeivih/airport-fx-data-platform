@@ -82,6 +82,30 @@ ocurran:
 
 Formato corto: contexto → decisión → alternativas descartadas → consecuencias.
 
+Las secciones aparecen en el orden en que se tomaron las decisiones, no en orden
+numérico. Un ADR **no se reordena ni se reescribe**: si una decisión cambia, se
+añade uno nuevo que reemplaza al anterior y el viejo queda marcado.
+
+| # | Decisión | Fecha | Estado |
+|---|---|---|---|
+| 001 | DuckDB como motor analítico | 2026-08-19 | Aceptado |
+| 002 | dbt-core para las transformaciones | 2026-08-19 | Aceptado |
+| 003 | Dagster como orquestador | 2026-08-19 | Aceptado |
+| 004 | Polars para la ingesta | 2026-08-19 | Aceptado |
+| 005 | Datos transaccionales sintéticos, calibrados y validados | 2026-08-19 | Aceptado |
+| 006 | Power BI en modo Import sobre gold | 2026-08-19 | Aceptado |
+| 007 | Local primero, AWS documentado | 2026-08-19 | Aceptado |
+| 008 | Reconstruir la conjunta país × aeropuerto con IPF | 2026-08-19 | Aceptado |
+| 009 | AENA como fuente de tráfico aéreo, no Dataestur | 2026-08-19 | Aceptado |
+| 010 | Inventario bidireccional: compra y venta de divisa | 2026-08-24 | Aceptado |
+| 011 | Una serie de referencia homogénea por divisa | 2026-08-24 | Aceptado |
+| 012 | Parquet sin formato de tabla: una partición, un fichero | 2026-08-27 | Aceptado |
+| 013 | Todos los modelos dbt son `table` | 2026-08-27 | Aceptado |
+| 014 | OP-01 valida en dos modos: diario y backfill | 2026-08-27 | Aceptado |
+
+**Cuándo se escribe uno nuevo:** cuando una decisión aparece dos veces en la
+bitácora, se promueve a ADR y se añade **al final**, sin tocar los anteriores.
+
 ---
 
 ### ADR-001 · DuckDB como motor analítico
@@ -141,9 +165,12 @@ backfill sobre rangos, reintentos y visibilidad del estado.
 **Alternativas descartadas.**
 - *cron + scripts*: sin estado, sin backfill, sin reintentos, sin visibilidad.
   Vale para empezar el día 1; no para el proyecto final.
-- *Airflow*: es lo más demandado en ofertas, pero su modelo de particiones y
-  backfill es más torpe (`catchup`, `execution_date`) y el desarrollo local es
-  más pesado. **Mitigación:** documentar la traducción a Airflow en este mismo
+- *Airflow*: es lo más demandado en ofertas. Su modelo de particiones es menos
+  directo (hay que razonar en `data_interval` y `catchup`) y el desarrollo local
+  es más pesado. **Cuidado con el argumento caducado:** `execution_date` está
+  deprecado desde Airflow 2.2 en favor de `logical_date` / `data_interval_start`,
+  y Airflow 3 trae el backfill como operación de primera clase. Criticar a
+  Airflow por `execution_date` en 2026 delata que no se ha mirado desde hace años. **Mitigación:** documentar la traducción a Airflow en este mismo
   documento (sección 7).
 - *Prefect*: buena herramienta, menos tracción en ofertas de empleo españolas.
 
@@ -162,15 +189,18 @@ escribir parquet.
 **Decisión.** **Polars**.
 
 **Alternativas descartadas.**
-- *pandas*: perfectamente válido y más conocido. Polars gana en velocidad,
-  gestión de memoria y —sobre todo— en que su API **te obliga a ser explícito**
-  con los tipos y las transformaciones, lo que evita la clase de bugs sutiles de
-  inferencia de tipos de pandas.
+- *pandas*: perfectamente válido y más conocido. **A esta escala —unos MB de
+  JSON y unos xlsx— la diferencia de rendimiento es irrelevante, y decir lo
+  contrario sería un argumento falso.** Se elige Polars por dos razones honestas:
+  su API **obliga a ser explícito** con los tipos y las transformaciones, lo que
+  evita la clase de bugs sutiles de inferencia de pandas, y es la herramienta que
+  se quiere aprender. Querer aprender algo es una razón legítima cuando se declara.
 
 **Consecuencias.**
 - ✅ Lectura/escritura de parquet nativa y rápida.
 - ✅ Se integra con Pandera (`pandera.polars`).
-- ⚠️ Para leer xlsx usa `calamine` por debajo; hay que instalar `fastexcel`.
+- ⚠️ Para xlsx usa `calamine`, con `fastexcel`. Pero **AENA publica `.xls`
+  antiguo**, que ese camino no cubre: hace falta `xlrd`, y es ahí donde va a doler.
 - ⚠️ Menos respuestas en StackOverflow que pandas. Su documentación es buena.
 
 ---
@@ -339,8 +369,10 @@ aprendiendo Power BI.
 desde carpeta, con **cero transformación en Power Query**.
 
 **Alternativas descartadas.**
-- *DirectQuery sobre DuckDB*: latencia peor, y solo tiene sentido con volúmenes
-  que no caben en memoria o con necesidad de tiempo real. Ninguna aplica.
+- *DirectQuery sobre DuckDB*: **no existe.** Power BI solo admite DirectQuery
+  sobre conectores certificados, y DuckDB se conecta por ODBC genérico, que es
+  **solo Import**. No había decisión que tomar; se deja escrito para no volver a
+  plantearla.
 - *Streamlit*: útil como complemento para exponer el modelo, pero no sustituye a
   Power BI, que es el estándar en la empresa española y lo que aparece en las
   ofertas.
@@ -367,12 +399,105 @@ equivalencia pieza por pieza (sección 8). Opcionalmente, validar con
 - *Ignorar AWS*: desperdicia la alineación con el objetivo.
 
 **Consecuencias.**
-- ✅ Coste cero, y **los artefactos son los mismos**: parquet particionado es
-  parquet particionado, esté en `data/` o en `s3://`.
+- ✅ Coste cero, y **el fichero es el mismo**: parquet particionado es parquet
+  particionado, esté en `data/` o en `s3://`. El **sistema de escritura no lo
+  es**, y esa diferencia es justo lo que hay que aprender antes de migrar: S3 no
+  tiene directorios ni renombrado, así que "sobrescribir la partición" son varias
+  operaciones y un lector puede verla a medias. Aquí se sostiene porque **una
+  partición es un solo fichero** (ADR-012) y un `PutObject` basta.
 - ✅ En entrevista se defiende mejor «entiendo el modelo de coste de Athena y por
   eso particiono así» que una demo desplegada sin criterio.
 - ⚠️ No tendrás experiencia con la consola de AWS. Se compensa con LocalStack y,
   si acaso, con una certificación teórica.
+
+---
+
+### ADR-012 · Parquet sin formato de tabla: una partición, un fichero
+
+**Contexto.** El almacenamiento son parquet particionados en carpetas
+`clave=valor`. Publicar una partición de forma segura exige que la sustitución
+sea atómica, y el sistema de ficheros solo garantiza atomicidad al renombrar
+**un fichero**, nunca un directorio ni un conjunto.
+
+**Decisión.** **Cada partición contiene exactamente un parquet** (`data.parquet`),
+y se publica con temporal único + `fsync` + `os.replace`. No se adopta Iceberg,
+Delta ni Hudi.
+
+**Alternativas descartadas.**
+- *Varios ficheros por partición*: es lo que hace cualquier motor distribuido, y
+  entonces la publicación deja de ser atómica: un lector puede ver la partición a
+  medias. Requeriría un formato de tabla.
+- *Delta Lake o Iceberg*: resuelven exactamente ese problema con un manifiesto
+  transaccional, y además dan viaje en el tiempo y evolución de esquema. A este
+  volumen añaden dependencias y conceptos sin resolver ningún problema que
+  tengamos, **pero hay que saber decir por qué no se usan**, que es distinto de
+  no conocerlos.
+
+**Consecuencias.**
+- ✅ La publicación es atómica con la primitiva más simple que existe.
+- ✅ Cuando esto viva en S3, un solo `PutObject` sigue siendo la publicación, pese
+  a que S3 no tenga renombrado.
+- ⚠️ Es una restricción real: si una partición dejara de caber en un fichero
+  razonable, esta decisión se reemplaza por un formato de tabla, no se parchea.
+- ⚠️ No se cubre la evolución retroactiva de esquema: si el esquema cambia a
+  mitad del histórico, las particiones viejas conservan el suyo y hay que
+  reprocesar. Es justo el problema que Iceberg resuelve.
+
+---
+
+### ADR-013 · Todos los modelos dbt son `table`
+
+**Contexto.** dbt ofrece `view`, `table`, `ephemeral`, `incremental` y
+`snapshot`. `incremental` es la materialización que más aparece en ofertas y
+también la primera causa de pérdida de idempotencia.
+
+**Decisión.** **Todos los modelos son `table`**, salvo justificación escrita en
+el propio modelo. Recalcular todo tarda segundos en DuckDB.
+
+**Alternativas descartadas.**
+- *`incremental`*: sin `unique_key`, o con un `is_incremental()` mal filtrado,
+  duplica en silencio. El volumen no justifica asumir ese riesgo.
+
+**Consecuencias.**
+- ✅ Idempotencia gratis: `CREATE OR REPLACE` en cada ejecución.
+- ⚠️ La repregunta obligada en entrevista es «¿y con 500 millones de filas?».
+  Hay que poder responderla, así que el roadmap incluye **un** modelo incremental
+  como ejercicio deliberado, con su trampa reproducida y arreglada.
+
+---
+
+### ADR-014 · OP-01 valida en dos modos: diario y backfill
+
+**Contexto.** OP-01 tiene dos formas de petición: un día (ingesta diaria) y un
+rango (`from`/`to`, obligatorio para el backfill de ~2.500 días). El guardián
+semántico se escribió solo para la primera, y por eso rechazaba cualquier
+respuesta de rango: cada divisa aparecía repetida —una vez por día— y se
+descartaba como duplicado, y toda observación de más de unos días se rechazaba
+como «dato rancio».
+
+**Decisión.** `validar_respuesta` recibe un **modo explícito**:
+
+| | `INGESTA_DIARIA` | `BACKFILL` |
+|---|---|---|
+| Clave de unicidad | `divisa` | `(fecha_efectiva, divisa)` |
+| Cobertura | el conjunto pedido, exacto | el conjunto pedido **en cada día publicado** |
+| Rango | no admitido | obligatorio; toda `fecha_efectiva` debe caer dentro |
+| Frescura | se comprueba | **no** se comprueba |
+
+**Alternativas descartadas.**
+- *Un solo modo de rango, y el día como rango de un día*: menos código, pero se
+  pierde la comprobación de frescura como caso propio, que es la que detecta que
+  una fuente ha dejado de publicar.
+- *Un solo modo diario, con backfill día a día*: ~2.500 peticiones evitables y
+  contradice el contrato de la fuente.
+
+**Consecuencias.**
+- ✅ El backfill queda cubierto por el mismo guardián, no por uno paralelo.
+- ✅ La cobertura por día detecta el fallo silencioso que importa: un día que se
+  publicó incompleto. Un día **no publicado** simplemente no trae filas, que es lo
+  que exige la tabla «falla si» de OP-01.
+- ⚠️ Quien llame debe elegir el modo. Es deliberado: elegirlo mal debe ser una
+  decisión visible en el código, no un descuido.
 
 ---
 
@@ -467,7 +592,7 @@ fx-aeropuertos/
 | Simulador | dbt gold | Eventos con `sentido` y unidades de divisa | Compras y ventas reconciliadas por separado |
 | dbt gold | Power BI | [`05-modelo-de-datos.md`](05-modelo-de-datos.md) §gold | Columnas y grano estables |
 | dbt gold | Forecast | `fct_flujos_diarios` | Serie continua, sin huecos y sentidos separados |
-| dbt gold | AML | `fct_transacciones` | Grano transaccional, con `cliente_id` |
+| dbt gold | AML | `fct_transacciones` | Grano transaccional, con `cliente_sk` |
 
 **Regla:** cambiar un contrato requiere su propio commit, con la actualización de
 la doc en el mismo commit. Si el código y la spec divergen, el proyecto ha dejado
@@ -496,7 +621,7 @@ entrevista.
 |---|---|---|
 | `data/bronze/**` parquet particionado Hive | **S3** con rutas equivalentes | El formato se transfiere; hay que validar catálogo, permisos, cifrado y consistencia operativa |
 | DuckDB leyendo parquet con SQL | **Athena** | Mismo modelo mental. Athena cobra por byte escaneado → por eso particionamos |
-| Catálogo implícito de DuckDB | **AWS Glue Data Catalog** + Crawler | El crawler infiere el esquema de las particiones |
+| Catálogo implícito de DuckDB | **AWS Glue Data Catalog** + Crawler | ⚠️ No es simétrico: DuckDB **no tiene catálogo**, infiere el esquema al leer (*schema-on-read*). En AWS el catálogo es obligatorio, y que se desincronice —particiones escritas y no registradas— es la causa número uno de "Athena devuelve 0 filas" |
 | dbt-duckdb | **dbt-athena** o **dbt-redshift** | El SQL de los modelos apenas cambia |
 | Materializaciones `table` de dbt | Tablas en **Redshift** o CTAS en Athena | |
 | Validación Pandera | **AWS Glue Data Quality** (reglas DQDL) o Deequ | |

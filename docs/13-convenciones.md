@@ -43,6 +43,13 @@ fix/<nombre>    una corrección
 docs/<nombre>   solo documentación
 ```
 
+**Una rama y un *pull request* por operación, también trabajando solo.** La CI ya
+escucha `pull_request`, así que no cuesta nada, y cambia dos cosas que se notan:
+el historial deja ver **por qué** entró cada bloque, y la descripción del PR se
+convierte en la mini-ADR de esa operación (qué problema resuelve, qué se descartó,
+cómo se comprobó). Quien abra el repositorio para evaluarte va a leer eso antes
+que el código. Auto-merge con las puertas en verde.
+
 ### Commits — *conventional commits*
 
 ```
@@ -140,7 +147,13 @@ powerbi/*.pbix   # salvo el final, y sin datos dentro
 
 ### Tipado
 
-**Type hints obligatorios** en toda función pública.
+**Type hints obligatorios** en toda función pública, **y comprobados**:
+`mypy --strict` sobre `src/` es una puerta de la CI. Sin un comprobador, un type
+hint es un comentario con sintaxis bonita: puede estar mal y nadie se entera.
+`ruff` no comprueba tipos.
+
+Los scripts de `scripts/` quedan fuera del alcance de mypy a propósito: usan
+librerías sin tipos publicados y comprobar su firma no aporta nada.
 
 ```python
 def generar_dia(self, fecha: date, *, semilla: int | None = None) -> pl.DataFrame:
@@ -187,17 +200,22 @@ if importe > config.umbral_reporte_eur:
 
 ## 4. Tests
 
+Estructura real hoy, que va creciendo con cada operación:
+
 ```
 tests/
+├── fixtures/frankfurter/       # respuestas grabadas, con su origen documentado
 ├── unit/
-│   ├── test_simulador.py       # perfiles suman 1, semilla reproducible…
-│   ├── test_schemas.py
-│   └── test_utils.py
-├── integration/
-│   └── test_pipeline_dia.py    # un día extremo a extremo con datos falsos
-└── data/
-    └── test_reconciliacion.py  # sintético ≈ oficial
+│   ├── test_frankfurter_normalize.py
+│   ├── test_fx_policy.py       # el guardián semántico: 2 modos, frescura, YAML
+│   └── test_io.py              # escritura atómica e idempotencia
+└── integration/
+    └── test_op01_normalizar_y_validar.py   # normalizador → política
 ```
+
+Un fichero de test por módulo, con el mismo nombre. Nombre de test = la frase que
+describe el comportamiento (`test_un_puente_ya_no_se_confunde_con_un_dato_rancio`),
+no `test_funcion_1`.
 
 **Qué merece test unitario:**
 - Los perfiles de desagregación suman 1
@@ -206,8 +224,17 @@ tests/
 - El mapeo país → ISO2 es exhaustivo
 - La escritura atómica no deja ficheros `.tmp`
 
-**Qué no:** las llamadas a APIs externas (usa fixtures con respuestas grabadas).
-Un test que depende de que el INE esté disponible no es un test, es una alarma.
+**Qué no:** las llamadas a APIs externas dentro de la suite (usa fixtures con
+respuestas grabadas). Un test que depende de que el INE esté disponible no es un
+test, es una alarma.
+
+**Y la alarma hace falta igual.** El modo de fallo número uno de este proyecto es
+que una fuente pública cambie de esquema o de URL sin avisar, y eso ninguna
+fixture lo detecta. Lo estándar es tener las dos cosas: fixtures en la suite **y**
+una *prueba de contrato de red* aparte —marcada `@pytest.mark.red`, excluida por
+defecto y ejecutada en un trabajo programado— que no bloquea el merge pero avisa.
+Cuando exista el cliente HTTP, el marcador se declara en `pyproject.toml` y la
+suite ordinaria corre con `-m "not red"`.
 
 ## 5. Documentación
 
@@ -225,24 +252,60 @@ Un test que depende de que el INE esté disponible no es un test, es una alarma.
 Toda aleatoriedad se deriva de una semilla documentada:
 
 ```python
-FX_SIM_SEED = 20260819                       # en .env
-semilla_dia = FX_SIM_SEED + int(fecha.strftime("%Y%m%d"))
-rng = np.random.default_rng(semilla_dia)     # generador local, NO np.random global
+# FX_SIM_SEED vive en .env (ver .env.example)
+secuencia = np.random.SeedSequence(
+    entropy=FX_SIM_SEED,
+    spawn_key=(int(fecha.strftime("%Y%m%d")), FLUJO),   # fecha Y flujo
+)
+rng = np.random.default_rng(secuencia)   # generador local, NO np.random global
 ```
+
+> ⚠️ **No derives semillas sumando.** `FX_SIM_SEED + AAAAMMDD` parece inofensivo y
+> tiene dos problemas: días contiguos dan semillas contiguas, que según el
+> generador producen estados iniciales correlacionados, y cualquier otro esquema
+> que sume al mismo valor base colisiona con éste. `SeedSequence` está hecha
+> exactamente para esto: hashea y descorrelaciona, y `spawn_key` deja declarar de
+> qué depende cada flujo — que es también lo que exige el pipeline: la semilla
+> depende de la fecha **y del flujo**.
+
+> ⚠️ **Lo que la semilla no cubre.** `random_state` de scikit-learn y LightGBM va
+> aparte. Y ni DuckDB ni dbt garantizan el orden de las filas sin `ORDER BY`: si
+> algo depende del orden (un hash de fila, un muestreo), hay que ordenarlo
+> explícitamente o dejará de ser reproducible sin previo aviso.
 
 > ⚠️ **`np.random.seed()` global está prohibido en este proyecto.** Es estado
 > compartido: cualquier librería que consuma números aleatorios altera tu
 > secuencia, y el resultado deja de ser reproducible sin que te enteres. Usa
 > siempre `default_rng()` con un generador local.
 
+## 6 bis. Tiempo, dinero y relojes
+
+**Dinero.** `DECIMAL`, nunca `float`. Sin redondeos intermedios: se redondea una
+vez, al presentar, y con los decimales que declare la divisa (`dim_divisa`; el yen
+tiene cero, el dinar kuwaití tres).
+
+**Relojes.** Todo instante se almacena en **UTC**, con columna aparte para la hora
+local si hace falta. Nada de *datetimes* ingenuos. Importa más de lo que parece
+aquí: Canarias está en otro huso que la Península, las APIs devuelven UTC, la
+ejecución diaria está declarada en hora local y los cambios de hora de marzo y
+octubre producen errores de una hora que nadie detecta hasta que alguien compara
+dos aeropuertos.
+
+**Excepciones.** Además de ser específicas, conservan la causa:
+`raise MiError(...) from exc`. Sin el `from`, se pierde la traza real y se depura
+a ciegas.
+
 ## 7. Checklist antes de cada commit
 
 - [ ] `ruff check` y `ruff format` sin cambios pendientes
+- [ ] `mypy` en verde
 - [ ] `pytest` en verde
 - [ ] `dbt build` en verde si tocaste modelos
 - [ ] Documentación actualizada **en este mismo commit** si cambió el comportamiento
 - [ ] Sin secretos, sin datos personales, sin rutas absolutas de tu máquina
-- [ ] Mensaje de commit que explica el porqué
+- [ ] Mensaje de commit que explica el porqué, en español y con **cuerpo**
+- [ ] Si el cambio rompe un contrato, `!` en el tipo o `BREAKING CHANGE:` en el pie
+- [ ] Entrada de bitácora con su campo `Tiempo:` relleno
 
 ---
 

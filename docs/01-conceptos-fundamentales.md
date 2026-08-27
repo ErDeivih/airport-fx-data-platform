@@ -47,25 +47,43 @@ def ingesta(fecha):
     datos = api.get(fecha)
     tabla.append(datos)          # cada ejecución añade
 
-# ✅ Idempotente: overwrite de partición
+# ✅ Idempotente: se declara el contenido final de la partición
 def ingesta(fecha):
     datos = api.get(fecha)
     fecha_efectiva = datos["fecha_efectiva"]
-    ruta = f"bronze/tipos_cambio/fecha_efectiva={fecha_efectiva}/"
-    escribir_atomico(datos, ruta)   # borra y reescribe SOLO esa partición
+    # Una partición = UN fichero. Ver más abajo por qué esto no es un detalle.
+    destino = Path(f"bronze/tipos_cambio/fecha_efectiva={fecha_efectiva}/data.parquet")
+    escribir_archivo_atomico(destino, lambda tmp: escribir_parquet(datos, tmp))
 ```
 
 **Escritura atómica.** Ojo al detalle: si el proceso muere *entre* el borrado y
-la escritura, te quedas sin partición. El patrón correcto es escribir a un
-directorio temporal y hacer un `rename` (que en un mismo sistema de ficheros es
-atómico), o escribir el fichero como `.tmp` y renombrarlo al final.
+la escritura, te quedas sin partición. El patrón es escribir a un **fichero**
+temporal en el mismo directorio y publicarlo con `os.replace`, que sustituye el
+nombre de una sola vez.
 
-```python
-def escribir_atomico(df, ruta_final: Path):
-    tmp = ruta_final.with_suffix(".tmp")
-    df.write_parquet(tmp)
-    tmp.replace(ruta_final)   # atómico en el mismo FS
-```
+La implementación real de este proyecto está en
+[`src/fx/io.py`](../src/fx/io.py) y hace tres cosas que la versión de manual
+omite: el temporal lleva un nombre **único** (dos ejecuciones concurrentes de la
+misma partición no se pisan), se hace `fsync` **antes** de publicar y del
+**directorio después**, y se borra el temporal si el escritor falla.
+
+> ⚠️ **La unidad atómica es un fichero, no un directorio**
+> `rename` sobre un directorio solo funciona si el destino está **vacío**: si la
+> partición ya tiene datos, falla. Por eso aquí **cada partición es un único
+> parquet**. Publicar atómicamente una partición de N ficheros no se hace con
+> renombrados: se hace con un formato de tabla (Iceberg, Delta) que confirma un
+> manifiesto. Esa restricción —una partición, un fichero— es lo que permite
+> prescindir de ellos.
+
+**Qué garantiza `os.replace` y qué no.** Es la pregunta de repregunta:
+
+| | |
+|---|---|
+| **Atomicidad ≠ durabilidad** | El renombrado es atómico, pero sin `fsync` del fichero antes y del directorio después, un corte puede dejar un nombre nuevo apuntando a contenido truncado, o perder el renombrado |
+| **Directorios** | Solo si el destino está vacío |
+| **Varios ficheros** | Atomiza un inodo. Una publicación multi-fichero o multi-partición no |
+| **Windows** | Va por `MoveFileExW`: falla si el destino está **abierto por otro proceso** (Power BI leyendo `gold/`, el antivirus). En POSIX ese caso funciona |
+| **Red y objetos** | NFS y SMB no lo garantizan de extremo a extremo, y **S3 no tiene renombrado**: es COPY+DELETE, dos operaciones |
 
 **La regla mental:**
 > Mi proceso debe **describir un estado deseado**, no **acumular una acción**.
@@ -78,9 +96,24 @@ la ves, la ves en todas partes.
 | Situación | ¿Sigue siendo idempotente? |
 |---|---|
 | Reejecutar la ingesta del 3-mar dos veces | Sí — se reescribe la partición de la observación efectiva |
-| Reejecutar cuando la API ya devuelve un valor **revisado** | Sí, y además **deseable**: queremos el valor nuevo |
+| Reejecutar cuando la API ya devuelve un valor **revisado** | La pregunta está mal planteada: ver el aviso de abajo |
 | `dbt run` dos veces seguidas | Sí — los modelos `table` hacen `CREATE OR REPLACE` |
 | Modelo dbt `incremental` mal escrito | **No.** Ver la trampa de abajo |
+
+> ⚠️ **Idempotencia no es determinismo, y confundirlos se nota**
+> Si la entrada cambia y la salida cambia, no has evaluado la idempotencia sobre
+> la misma entrada: la has evaluado sobre otra. Dicho con precisión: la
+> **operación de escritura** (overwrite de partición) es idempotente, y el
+> **pipeline** es *determinista respecto a su entrada*. Reejecutar con la misma
+> respuesta de la fuente deja el mismo estado; reejecutar cuando la fuente ha
+> revisado el dato deja un estado nuevo **por diseño**, y eso no se llama
+> idempotencia sino **convergencia a la fuente**. Es lo que hace segura la
+> ventana móvil de 18 meses.
+>
+> El vocabulario que cierra el círculo: reintentar una operación idempotente
+> tantas veces como haga falta (*at-least-once*) produce el efecto de haberla
+> hecho exactamente una vez (***effectively-once***). Es lo que se espera oír
+> cuando alguien pregunta por reintentos.
 
 > ⚠️ **Trampa**
 > Los modelos incrementales de dbt son la fuente número uno de pérdida de
@@ -335,15 +368,25 @@ una**.
 
 - Copia fiel de la fuente. Sin limpiar, sin renombrar, sin convertir tipos.
 - Se añaden **solo** columnas de metadatos: `_ingested_at`, `_source_url`,
-  `_source_hash`.
-- **Regla de oro: nunca se modifica ni se borra.**
+  `_source_hash`, `_pipeline_version`.
+- **Regla de oro: bronze refleja la fuente. Nosotros no editamos filas ni
+  aplicamos lógica de negocio.**
+
+> ⚠️ **"Nunca se modifica" es falso, y conviene decirlo bien**
+> Bronze aquí es *append-only o sobrescribible por partición de forma
+> idempotente*: la ingesta reescribe la partición del día, y el pipeline diario
+> refresca **18 meses** de FRONTUR y EGATUR porque el INE revisa. Lo inmutable no
+> es el fichero: es el compromiso de que lo que hay ahí es lo que dijo la fuente.
+> Y hay una excepción prevista, no una violación: en un dominio con datos
+> personales, el derecho de supresión del RGPD obliga a poder borrar. Una política
+> de retención forma parte del diseño de bronze, no lo contradice.
 
 > 💡 **Por qué existe esta capa**
 > Es tu red de seguridad. El día que descubras que llevas seis meses convirtiendo
 > mal los códigos de país, puedes reconstruir todo desde bronze **sin volver a
 > llamar a las APIs**. Sin bronze, si la fuente ya no publica ese histórico —o te
 > ha limitado el acceso, como hizo OpenSky— has perdido los datos para siempre.
-> Es barato (parquet comprime ~10×) y un día te salva.
+> Es barato (parquet en columnas homogéneas comprime mucho) y un día te salva.
 
 ### 🥈 Silver — el dato limpio, una tabla por fuente
 
@@ -356,7 +399,27 @@ Aquí sí se hace:
 - Resolución de revisiones: se queda la versión más reciente de cada periodo.
 
 Aquí **no** se hace: cruzar fuentes distintas. Cada tabla silver corresponde a
-una fuente. Si mezclas aquí, pierdes la trazabilidad.
+una fuente, y toda integración vive en modelos `int_`.
+
+> 💡 **Esto es una decisión de este proyecto, no la definición de la capa**
+> En la formulación de Databricks, silver es precisamente donde se *conforma e
+> integra* (el ejemplo de manual es un "cliente 360" que une CRM, web y ERP). Aquí
+> se hace 1:1 con la fuente porque con seis fuentes heterogéneas poder depurar por
+> capas vale más que la comodidad. Dilo así en una entrevista: es una decisión con
+> motivo, no una regla universal.
+
+> 💡 **Cómo se resuelven de verdad las revisiones**
+> "Quedarse con la versión más reciente de cada periodo" no es `DISTINCT`: es una
+> función de ventana sobre la fecha de ingesta, y es de las consultas más usadas
+> del oficio.
+>
+> ```sql
+> qualify row_number() over (
+>     partition by anio_mes, indicador order by _ingested_at desc
+> ) = 1
+> ```
+>
+> En un almacén con escrituras, su hermano es `MERGE` (*upsert*) por clave.
 
 ### 🥇 Gold — el modelo de negocio
 
@@ -397,12 +460,14 @@ en entrevistas.
 
 ```sql
 fct_transacciones                     -- el hecho
-  transaccion_id       BIGINT
-  fecha_id             INTEGER  -- FK → dim_fecha
-  oficina_id           INTEGER  -- FK → dim_oficina
-  divisa_id            INTEGER  -- FK → dim_divisa
-  pais_cliente_id      INTEGER  -- FK → dim_pais
-  cliente_id           BIGINT   -- FK → dim_cliente (degenerada para AML)
+  transaccion_id       BIGINT   -- dimensión DEGENERADA: identificador de negocio
+                                --   que vive en el hecho y no tiene tabla propia
+  fecha_sk             INTEGER  -- FK → dim_fecha
+  oficina_sk           INTEGER  -- FK → dim_oficina  (SCD 2: apunta a la versión)
+  divisa_sk            INTEGER  -- FK → dim_divisa   (SCD 2)
+  pais_cliente_sk      INTEGER  -- FK → dim_pais
+  cliente_sk           BIGINT   -- FK → dim_cliente
+  ts_utc               TIMESTAMP -- instante en UTC; la hora local va aparte
   hora                 SMALLINT
   sentido              VARCHAR  -- 'COMPRA_DIVISA' | 'VENTA_DIVISA' (perspectiva oficina)
   importe_eur          DECIMAL(18,2)   -- métrica
@@ -412,6 +477,17 @@ fct_transacciones                     -- el hecho
   proveedor_referencia VARCHAR
   margen_eur           DECIMAL(18,2)   -- métrica
 ```
+
+> 💡 **Dimensión degenerada: el término que casi todo el mundo usa mal**
+> Una dimensión degenerada es un atributo de identificación de negocio que vive
+> **en la tabla de hechos y no tiene tabla de dimensión**. El ejemplo canónico es
+> el número de factura o de ticket — aquí, `transaccion_id`. `cliente_sk` **no**
+> lo es: tiene `dim_cliente` detrás y una clave foránea hacia ella.
+>
+> Y fíjate en el sufijo: las claves foráneas apuntan a la **clave subrogada**
+> (`_sk`), no a la natural (`_nk`). Con `dim_oficina` en SCD 2 eso es lo que hace
+> que un hecho de 2021 siga apuntando a la versión de la oficina **vigente
+> entonces** y no a la de hoy.
 
 **Por qué esto y no una tabla plana gigante.** Tres razones, en orden de
 importancia para este proyecto:
@@ -433,23 +509,40 @@ Además, en este proyecto es una **fuente de variables predictoras**:
 
 ```sql
 dim_fecha
-  fecha_id, fecha, anio, mes, dia, dia_semana, nombre_dia,
+  fecha_sk, fecha, anio, mes, dia, dia_semana, nombre_dia,
   semana_iso, trimestre, es_findesemana,
-  es_festivo_nacional, es_festivo_ccaa,        -- por CCAA de la oficina
-  es_festivo_pais_origen,                      -- ← la variable que nadie mete
-  es_puente, temporada  -- 'ALTA'|'MEDIA'|'BAJA'
+  es_festivo_nacional, es_periodo_anomalo,     -- p. ej. 2020-2021
+  temporada  -- 'ALTA'|'MEDIA'|'BAJA'
 ```
 
-> 💡 **`es_festivo_pais_origen`**
+> ⚠️ **Lo que NO va en `dim_fecha`, y por qué**
+> El grano de `dim_fecha` es **el día**. `es_festivo_ccaa` tendría grano *día ×
+> CCAA* y `es_festivo_pais_origen`, *día × país*: meterlos aquí es mezclar granos
+> en una tabla, que es el pecado capital del punto 9 de este mismo documento. En
+> la práctica te obliga a replicar el calendario 17 veces —y entonces cualquier
+> `COUNT` sobre él se multiplica por 17— o a poner un valor arbitrario y mentir.
+>
+> Van en **tablas puente**: `br_festivo_ccaa` (fecha × CCAA) y `br_festivo_pais`
+> (fecha × país). Ver [`05-modelo-de-datos.md`](05-modelo-de-datos.md).
+
+> 💡 **El festivo del país emisor sigue siendo la buena idea**
 > La demanda de libras en Málaga no depende del calendario español: depende del
 > *half-term* británico. La de liras… del *ferragosto* italiano. Meter los
-> festivos del **país emisor**, no solo los del país receptor, es el tipo de
-> detalle de dominio que distingue un proyecto pensado de uno copiado.
+> festivos del **país emisor**, no solo los del receptor, es el tipo de detalle de
+> dominio que distingue un proyecto pensado de uno copiado. Lo que cambia es
+> **dónde vive la columna**, no si merece la pena tenerla.
 
 **Copo de nieve (*snowflake*).** Es normalizar las dimensiones en sub-tablas
-(`dim_oficina` → `dim_aeropuerto` → `dim_ciudad` → `dim_ccaa`). **No lo hagas.**
-Ahorra un espacio irrelevante a cambio de más joins y peor rendimiento en Power
-BI. Estrella, siempre, salvo justificación fuerte.
+(`dim_oficina` → `dim_aeropuerto` → `dim_ciudad` → `dim_ccaa`). **Aquí no lo
+hagas** — pero por el motivo correcto: no es que ahorre poco espacio, es que en
+Power BI **el filtro tiene que propagarse por más saltos de relación**, lo que
+degrada el motor y multiplica las relaciones ambiguas y bidireccionales.
+
+No es una regla universal: con dimensiones enormes compartidas entre varios
+*marts*, jerarquías desbalanceadas o relaciones muchos-a-muchos, normalizar es lo
+correcto. Y el concepto que hace que "estrella siempre" escale a más de un mart
+es la **dimensión conformada**: la misma `dim_fecha` y la misma `dim_divisa`
+usadas por todos los hechos, con las mismas claves.
 
 ---
 
@@ -492,9 +585,32 @@ de 2025 seguirá apuntando a la versión "T1" para siempre.
 
 **En este proyecto:** `dim_oficina` y `dim_divisa` se implementan como SCD 2 —
 aunque cambien poco— precisamente porque es lo que se espera de un modelo
-dimensional profesional y porque en la entrevista te lo van a preguntar. dbt lo
-resuelve con **snapshots** (`dbt snapshot`), que implementan SCD 2
-automáticamente.
+dimensional profesional. El criterio de negocio, que es el que hay que saber
+defender, es otro: se versiona lo que cambia y cuyo valor **pasado** importa para
+interpretar un hecho pasado. Por eso `dim_pais.es_alto_riesgo_gafi` también
+debería versionarse: evaluar una operación de 2021 con la lista GAFI de hoy es
+exactamente la fuga temporal que el punto 14 dedica una sección entera a evitar.
+
+dbt lo resuelve con **snapshots** (`dbt snapshot`). Tres límites que hay que
+conocer antes de fiarse:
+
+- **Solo captura lo que ve cuando se ejecuta.** Si un valor cambia el martes y
+  vuelve el jueves y el snapshot corre el domingo, esa versión no existió jamás.
+  La granularidad de la historia es la frecuencia de ejecución, no la del cambio.
+- **Es el único componente con estado acumulativo.** No se reconstruye borrando y
+  reejecutando, así que es la única excepción real al principio "todo proceso es
+  una función de una fecha". Si pierdes la tabla, pierdes la historia: hay que
+  decir dónde se respalda.
+- **El esquema es el suyo, no el que dibujes.** Genera `dbt_valid_from`,
+  `dbt_valid_to` y `dbt_scd_id`, y **`dbt_valid_to` es `NULL`** en la versión
+  vigente, no `'9999-12-31'`. Si escribes los joins pensando en `'9999-12-31'`, la
+  fila vigente desaparece de todos los resultados.
+
+> ⚠️ **El bug de SCD 2 que más veces se ve**
+> Decide si `valido_hasta` es inclusivo o exclusivo y escríbelo. Con intervalos
+> cerrados mal cerrados (`valido_hasta` del registro N = `valido_desde` del N+1),
+> un join por rango devuelve **dos filas** el día del corte y duplica el hecho. La
+> convención sana es semiabierta: `[desde, hasta)`.
 
 ---
 
@@ -520,9 +636,18 @@ o sumó una métrica que no era aditiva a ese nivel.
 1. **Se declara antes de crear la tabla**, no se deduce después.
 2. **Todas las métricas de la tabla deben tener sentido a ese grano.** Si
    `importe_eur` es aditivo por transacción, perfecto. Pero `tipo_aplicado`
-   **no es aditivo** — sumar tipos de cambio no significa nada. Las métricas no
-   aditivas se marcan explícitamente y se agregan con promedio ponderado, nunca
-   con `SUM`.
+   **no es aditivo** — sumar tipos de cambio no significa nada.
+
+   Y ojo con la regla fácil: un ratio no aditivo **no se agrega, se recalcula
+   desde sus componentes aditivos**. `margen_pct` a nivel oficina-mes es
+   `SUM(margen_eur) / SUM(importe_eur)`, no un promedio de `margen_pct`. El
+   promedio ponderado solo da el número correcto si el peso es *exactamente* el
+   denominador original; en cuanto alguien pondera por número de operaciones, el
+   resultado es falso y nadie se entera. De ahí la regla práctica: **no guardes
+   ratios en la tabla de hechos**, guarda numerador y denominador y define el
+   ratio como medida en la capa semántica. (`tipo_aplicado` sí admite media
+   ponderada por importe, pero porque ahí el importe *es* el denominador
+   implícito.)
 3. **Un hecho, un grano.** Si necesitas dos granos (transacción y agregado
    diario), son **dos tablas**, no una con filas de niveles mezclados. Mezclar
    granos en una tabla es el pecado capital: cualquier `SUM` duplica.
@@ -552,10 +677,10 @@ Consecuencias prácticas:
 
 | | CSV | Parquet |
 |---|---|---|
-| Leer 2 columnas de 30 | Lee el fichero entero | Lee solo esas 2 |
-| Compresión | ~2–3× (gzip) | **~10×** (columnas homogéneas comprimen muchísimo mejor) |
+| Leer 2 columnas de 30 | Lee el fichero entero | Lee solo esas 2 (*projection pushdown*) |
+| Compresión | La que dé el codec | Mejor: columnas homogéneas comprimen mucho más (mide el factor sobre tus datos; depende de la cardinalidad y del codec, y va de 2× a 50×) |
 | Tipos de datos | **No los guarda** | Sí, en el esquema |
-| Filtrado por valor | Lee todo | Estadísticas por bloque → salta bloques (*predicate pushdown*) |
+| Filtrado por valor | Lee todo | Estadísticas por bloque → salta bloques |
 | Legible a ojo | Sí | No (binario) |
 
 > ⚠️ **La trampa del CSV que te va a morder**
@@ -568,20 +693,50 @@ Consecuencias prácticas:
 > de marzo?) y `pandas.read_csv` lo adivina —a veces bien, a veces no, y a veces
 > **cambia de criterio a mitad del fichero** según los valores que encuentre.
 
-**Estadísticas y *row groups*.** Parquet guarda, por cada bloque de filas
-(*row group*), el mínimo y el máximo de cada columna. Si consultas
-`WHERE fecha > '2026-01-01'`, el motor lee esas estadísticas y **se salta bloques
-enteros** sin descomprimirlos. Es partition pruning pero *dentro* del fichero.
+**Estadísticas y *row groups*.** Parquet no es columnar puro: es **híbrido**
+(*row groups* → *column chunks* → páginas). Guarda el mínimo y el máximo de cada
+columna por bloque, así que ante `WHERE fecha > '2026-01-01'` el motor lee esas
+estadísticas y **se salta bloques enteros** sin descomprimirlos.
 
-**Y esto es exactamente lo que hay en S3.** Todo el ecosistema analítico moderno
-—Athena, Redshift Spectrum, Spark, DuckDB, Snowflake externo— lee parquet en
-almacenamiento de objetos. Escribir parquet particionado en carpetas locales es
-**el mismo artefacto** que producirías en producción.
+> ⚠️ **La condición sin la cual esto NO ocurre**
+> Los datos tienen que estar **ordenados o agrupados por esa columna al
+> escribir**. Si las fechas están desordenadas dentro del fichero, cada bloque
+> tendrá `min≈2019` y `max≈2026` y no se salta ni uno. Por eso en producción se
+> hace `ORDER BY` (o *Z-ordering*, o *clustering*) al escribir: no es una
+> optimización opcional, es el prerrequisito.
 
-*(Nota: Delta Lake, Iceberg y Hudi son capas de metadatos **encima** de parquet
-que añaden transacciones ACID, viaje en el tiempo y evolución de esquema. Fuera
-de alcance aquí, pero conviene saber qué son: son el siguiente escalón y salen en
-entrevistas.)*
+Tres términos que conviene no confundir, porque se preguntan juntos:
+
+| Término | Qué es |
+|---|---|
+| *Projection pushdown* | Leer solo las columnas necesarias. La ventaja nº 1 del formato columnar |
+| *Predicate pushdown* | Empujar el filtro hasta la capa de lectura. Es general: también lo hacen JDBC o Spark contra su fuente |
+| *Row-group skipping* | La consecuencia: descartar bloques gracias a las estadísticas |
+| *Partition pruning* | Descartar **ficheros enteros** por su ruta `clave=valor`, antes de abrirlos |
+
+**Y el fichero es el mismo que hay en S3** —Athena, Redshift Spectrum, Spark,
+DuckDB y Snowflake externo leen este formato—, pero el **sistema de escritura no
+lo es**, y ahí está lo que hay que aprender:
+
+- S3 no tiene directorios: `fecha=2026-03-01/` es un prefijo de clave.
+- **S3 no tiene renombrado**, así que no existe "sobrescribir la partición": hay
+  que listar el prefijo, borrar y escribir, y entre medias un lector ve la
+  partición **a medias**. Ése es exactamente el problema que resuelven Iceberg y
+  Delta confirmando un manifiesto, y es la razón por la que existen.
+- `LIST` cuesta dinero y latencia, y en Athena las particiones además tienen que
+  estar **registradas en el catálogo** (`ALTER TABLE ADD PARTITION`, un *crawler*
+  o *partition projection*). Escribir carpetas `k=v` en S3 sin registrarlas es la
+  causa número uno de "Athena me devuelve 0 filas".
+
+Este proyecto se salva de todo eso por una restricción de diseño concreta:
+**una partición = un fichero**, así que un solo `PutObject` sigue siendo la
+publicación. Por eso puede prescindir de un formato de tabla, no porque queden
+"fuera de alcance".
+
+*(Delta Lake, Iceberg y Hudi son capas de metadatos **encima** de parquet que
+añaden transacciones ACID, viaje en el tiempo y evolución de esquema. No se usan
+aquí por lo dicho arriba, y conviene saber decirlo así: es una respuesta, no una
+laguna.)*
 
 ---
 
@@ -600,8 +755,17 @@ entrevistas.)*
 3. **Reproducibilidad**: si el crudo está guardado, cualquier cambio en la lógica
    se puede aplicar retroactivamente sin volver a la fuente.
 
-Este proyecto es **ELT puro**: Python solo extrae y carga (bronze), y **toda** la
-transformación es SQL en dbt sobre DuckDB.
+Este proyecto es **ELT para las fuentes públicas**: Python extrae y carga
+(bronze) y la transformación es SQL en dbt sobre DuckDB. Con **dos excepciones
+declaradas**, porque no son razonablemente expresables en SQL: la reconstrucción
+por IPF (NumPy) y el simulador de transacciones. La segunda además *crea* el dato
+de gold, así que decir "ELT puro" sería falso.
+
+> 💡 **ETL no está muerto**
+> Se aplaza la transformación cuando puedes permitirte guardar el crudo. Cuando
+> no puedes —enmascarar datos personales antes de aterrizarlos, streaming, o una
+> normativa que prohíbe persistir el original— ETL es obligatorio. En banca o AML
+> te van a preguntar justo por ahí.
 
 > ⚠️ **Trampa: transformar en Power Query**
 > La tentación de limpiar los datos en Power BI es enorme porque es cómodo. **No
@@ -722,7 +886,18 @@ producción.
 
 ## Autoevaluación
 
-Antes de pasar a la Fase 1, deberías poder responder sin mirar:
+**Cómo se usa esto.** No es un examen de una sola vez: es un banco que crece.
+Al cerrar **cada ciclo** del roadmap, responde estas preguntas por escrito en la
+entrada de bitácora, sin mirar, y **añade una pregunta nueva por cada ADR nuevo**
+que hayas escrito. Cuesta media hora por ciclo y es lo único que evita que lo
+entendido en la semana 1 se haya evaporado en el mes 5.
+
+Y una vez por ciclo, di en voz alta la sección «Para la entrevista» de tu última
+entrada, sin leerla. Escribir un párrafo y ser capaz de decirlo en treinta
+segundos delante de alguien son habilidades distintas, y la que te evalúan es la
+segunda.
+
+Deberías poder responder sin mirar:
 
 1. ¿Por qué reejecutar mi ingesta dos veces no duplica datos?
 2. ¿Por qué particiono por `anio_mes` del dato y no por fecha de descarga?
@@ -733,6 +908,15 @@ Antes de pasar a la Fase 1, deberías poder responder sin mirar:
 7. ¿Por qué `dim_oficina` es SCD 2 y no SCD 1?
 8. ¿Por qué parquet y no CSV? Da un ejemplo de bug concreto que evita.
 9. Nombra tres formas de fuga temporal y cómo se evita cada una.
+10. ¿Qué diferencia hay entre idempotencia y determinismo, y cuál de las dos
+    tiene el pipeline cuando el INE revisa una cifra?
+11. ¿Qué garantiza exactamente `os.replace` y qué **no** garantiza? Nombra dos
+    límites.
+12. ¿Por qué los festivos autonómicos no van en `dim_fecha`?
+13. ¿Cómo se agrega un margen porcentual entre oficinas, y por qué no con un
+    promedio?
+14. ¿Por qué el backfill de OP-01 no puede validarse con las mismas reglas que
+    la ingesta diaria?
 
 ---
 
