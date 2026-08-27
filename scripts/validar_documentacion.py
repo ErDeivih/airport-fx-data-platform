@@ -92,8 +92,10 @@ def comprobar_politica_fx(errores: list[str]) -> None:
         ],
         "docs/16-catalogo-operaciones.md": [
             "config/fx_sources.yml",
-            "BLENDED_FALLBACK",
+            "BLENDED",
             "`rate_type` nulo",
+            "INGESTA_DIARIA",
+            "BACKFILL",
         ],
     }
     for nombre, fragmentos in requisitos.items():
@@ -125,6 +127,38 @@ def comprobar_inventario_bidireccional(errores: list[str]) -> None:
                 errores.append(f"contrato bidireccional ausente en {nombre}: {fragmento!r}")
 
 
+def comprobar_config_documentada(errores: list[str]) -> None:
+    """La divergencia doc ↔ configuración es silenciosa; esta puerta la hace ruidosa.
+
+    Durante días, `04-fuentes-de-datos.md` describió `config/fx_sources.yml` con
+    claves en inglés que el cargador rechaza, y ninguna puerta lo detectó porque
+    todas comprobaban texto suelto. Aquí se leen las claves reales del YAML y se
+    exige que el documento las nombre.
+    """
+    config = (RAIZ / "config" / "fx_sources.yml").read_text(encoding="utf-8")
+    doc = (RAIZ / "docs" / "04-fuentes-de-datos.md").read_text(encoding="utf-8")
+    claves = {
+        linea.strip().rstrip(":").split(":")[0].strip()
+        for linea in config.splitlines()
+        if linea.startswith("  ") and ":" in linea and not linea.strip().startswith("#")
+    }
+    interesantes = {clave for clave in claves if clave.isidentifier() and len(clave) > 4}
+    for clave in sorted(interesantes):
+        if clave not in doc:
+            errores.append(f"clave de fx_sources.yml no documentada en docs/04: {clave!r}")
+
+
+def comprobar_stack_real(errores: list[str]) -> None:
+    """Impide que el stack presente como instalado lo que no lo está."""
+    stack = (RAIZ / "docs" / "03-stack-y-entorno.md").read_text(encoding="utf-8")
+    proyecto = (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    for paquete in ("dagster", "dbt-core", "pandera", "httpx", "polars", "holidays"):
+        anunciado = f'"{paquete}>=' in stack
+        instalado = f'"{paquete}>=' in proyecto
+        if anunciado and not instalado:
+            errores.append(f"docs/03 anuncia como instalado un paquete que no lo está: {paquete}")
+
+
 def comprobar_estado_real(errores: list[str]) -> None:
     """Impide que el estado anuncie como presente un esqueleto aún ausente."""
     estado = (RAIZ / "ESTADO-DEL-PROYECTO.md").read_text(encoding="utf-8")
@@ -150,6 +184,8 @@ def main() -> int:
     comprobar_decisiones_cerradas(errores)
     comprobar_politica_fx(errores)
     comprobar_inventario_bidireccional(errores)
+    comprobar_config_documentada(errores)
+    comprobar_stack_real(errores)
     comprobar_estado_real(errores)
 
     if errores:
@@ -158,7 +194,10 @@ def main() -> int:
             print(f"  X {error}")
         return 1
 
-    print("DOCUMENTACION: OK - enlaces locales, numeracion, indice, estado y decisiones criticas")
+    print(
+        "DOCUMENTACION: OK - enlaces, numeracion, indice, estado, stack, "
+        "configuracion documentada y decisiones criticas"
+    )
     return 0
 
 

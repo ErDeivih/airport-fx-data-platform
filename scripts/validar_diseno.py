@@ -28,6 +28,8 @@ import duckdb
 import numpy as np
 import polars as pl
 
+from fx.io import escribir_archivo_atomico, ruta_particion_hive
+
 RAIZ = Path(tempfile.mkdtemp(prefix="fx_validacion_"))
 ok_total, ko_total = 0, 0
 
@@ -113,16 +115,16 @@ def validar_payload(filas: list[dict]) -> None:
 
 
 def escribir_atomico(df: pl.DataFrame, destino: Path) -> None:
-    """Escribe a un temporal y renombra. El rename es atómico en el mismo FS.
+    """Publica una partición con la primitiva de producción, no con una copia.
 
-    POR QUÉ: si el proceso muere entre el borrado y la escritura, una partición
-    quedaría vacía o a medias. Con este patrón, la partición o es la vieja
-    completa o es la nueva completa. Nunca un estado intermedio.
+    POR QUÉ IMPORTARLA EN VEZ DE REESCRIBIRLA: este script es la evidencia de que
+    el diseño funciona. Si tuviera su propia escritura atómica, estaría
+    demostrando que funciona un código que nadie ejecuta, y las dos versiones
+    divergirían sin que ninguna puerta lo notase. La garantía que se prueba aquí
+    es exactamente la que usará la ingesta: temporal con nombre único, ``fsync``
+    del fichero y del directorio, y ``os.replace`` para publicar.
     """
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    tmp = destino.with_suffix(".tmp")
-    df.write_parquet(tmp)
-    tmp.replace(destino)  # atómico
+    escribir_archivo_atomico(destino, lambda temporal: df.write_parquet(temporal))
 
 
 def ingestar_dia(fecha: date, raiz: Path) -> int:
@@ -145,13 +147,13 @@ def ingestar_dia(fecha: date, raiz: Path) -> int:
     )
     # Partición Hive: proveedor y fecha son visibles sin abrir el parquet.
     for proveedor in df.get_column("provider_key").unique().to_list():
+        particion = ruta_particion_hive(
+            raiz / "tipos_cambio",
+            {"provider": proveedor, "fecha_efectiva": fecha},
+        )
         escribir_atomico(
             df.filter(pl.col("provider_key") == proveedor),
-            raiz
-            / "tipos_cambio"
-            / f"provider={proveedor}"
-            / f"fecha_efectiva={fecha.isoformat()}"
-            / "data.parquet",
+            particion / "data.parquet",
         )
     return len(df)
 

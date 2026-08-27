@@ -14,8 +14,10 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "mypy>=1.18,<2",
     "pytest>=8.3,<9",
     "ruff>=0.12,<1",
+    "types-pyyaml>=6.0,<7",
 ]
 design = [
     "duckdb>=1.5,<2",
@@ -37,3 +39,10 @@ extend-exclude = ["docs"]  # Los bloques didácticos Markdown no son módulos ej
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "SIM"]
+
+[tool.mypy]
+# Solo el paquete de producción: los scripts de evidencia usan librerías sin
+# tipos publicados y no aportan nada comprobando su firma.
+files = ["src"]
+strict = true
+warn_unreachable = true

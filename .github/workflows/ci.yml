@@ -34,6 +34,9 @@ jobs:
       - name: Analizar código
         run: uv run --frozen ruff check .
 
+      - name: Comprobar tipos
+        run: uv run --frozen mypy
+
       - name: Ejecutar tests
         run: uv run --frozen pytest -q
 
