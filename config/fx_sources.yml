@@ -52,18 +52,10 @@ divisas:
     usos_permitidos: [INFORMATIONAL_REFERENCE]
     antiguedad_maxima_dias_habiles: 4
     fin_de_semana: [5, 6]
-  EGP:
-    estado: aprobada
-    proveedor: CBE
-    proveedor_nombre: Central Bank of Egypt
-    rate_type: official rate
-    reference_family: cbe_official
-    usos_permitidos: [INFORMATIONAL_REFERENCE]
-    antiguedad_maxima_dias_habiles: 4
-    fin_de_semana: [4, 5]  # viernes y sábado: la semana laboral egipcia no es la europea
-    nota: "Pendiente de documentar en docs/04 §Frankfurter antes de subir su uso a RISK_PROXY."
-
   # Permanecen visibles, pero cargar_politica no permite pedirlas.
+  EGP:
+    estado: pendiente_verificar
+    nota: "CBE y su official rate están identificados; falta perfilar calendario, cobertura y revisiones antes de aprobar."
   AED:
     estado: pendiente_verificar
     nota: "Elegir proveedor y entender rate_type antes de aprobar."

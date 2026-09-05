@@ -179,6 +179,7 @@ def ajustar_ipf(
 | 004 | [Fijar procedencia y fecha efectiva de OP-01](004-fijar-procedencia-y-fecha-efectiva.md) | 1 | 2026-08-25 |
 | 005 | [Integrar cadena, CI y escritura atómica](005-integrar-cadena-ci-y-escritura-atomica.md) | 1 | 2026-08-25 |
 | 006 | [Cerrar la auditoría: dos modos, días hábiles y un plan realista](006-cerrar-la-auditoria.md) | 1 | 2026-08-27 |
+| 007 | [Revalidar granos y cerrar la limpieza](007-revalidar-granos-y-limpieza.md) | 1 | 2026-09-05 |
 
 *(se va rellenando)*
 

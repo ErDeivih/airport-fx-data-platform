@@ -6,16 +6,20 @@
 ┌─────────────────────────────────────────────────────────────────────┐
 │  FUENTES EXTERNAS                                                   │
 │  Frankfurter v2 (ECB o proveedor único) · INE FRONTUR/EGATUR (entrada)│
-│  INE ETR/FAMILITUR (viajes al exterior) · AENA (pasajeros, xls)      │
+│  ETR mensual + Eurostat anual (emisor) · AENA (pasajeros totales, xls)│
 │  Festivos (holidays + semillas)   Dataestur (gasto, clima)           │
 │  BOE/EUR-Lex (normativa)   [Eurostat avia_paoc · OpenSky, opcional]  │
 └───────────────────────────────┬─────────────────────────────────────┘
-                                │  Python + httpx + tenacity
-                                │  validación Pandera (strict)
+                                │  descarga + hash
                                 ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│  🥉 BRONZE   data/bronze/<fuente>/<clave>=<valor>/*.parquet          │
-│  Inmutable. Tal cual llegó + _ingested_at, _source_url, _source_hash │
+│  📦 RAW      data/raw/<fuente>/ingested_at=<UTC>/<sha>.<json|xlsx>   │
+│  Bytes exactos e inmutables: permite replay sin volver a la fuente   │
+└───────────────────────────────┬─────────────────────────────────────┘
+                                │  Python + validación de contrato
+                                ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  🥉 BRONZE   datos fuente normalizados + metadatos, Parquet tipado   │
 └───────────────────────────────┬─────────────────────────────────────┘
                                 │  dbt-core sobre DuckDB
                                 ▼
@@ -27,8 +31,8 @@
                                 ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │  🧩 RECONSTRUCCIÓN — IPF  (OP-20)                                    │
-│  marginales FRONTUR (país, CCAA) + semilla EGATUR (CCAA×país)        │
-│  → conjunta país × CCAA → reparto a aeropuerto con cuota AENA        │
+│  FRONTUR mensual + semilla EGATUR anual agrupada                      │
+│  → conjunta estimada → aeropuerto con tráfico total AENA como proxy   │
 │  Las marginales oficiales se cumplen dentro de tolerancia registrada │
 └───────────────────────────────┬─────────────────────────────────────┘
                     ┌───────────┴────────────┐
@@ -67,7 +71,7 @@
 Cinco reglas que resuelven la mayoría de las discusiones de diseño antes de que
 ocurran:
 
-1. **El dato crudo es sagrado.** Bronze no se toca. Todo lo demás es
+1. **El dato crudo es sagrado.** Raw no se toca. Todo lo demás es
    reconstruible.
 2. **Una transformación, un sitio.** Toda la lógica de negocio vive en dbt.
    Ni en Power Query, ni en el notebook, ni en el script de ingesta.
@@ -102,6 +106,8 @@ añade uno nuevo que reemplaza al anterior y el viejo queda marcado.
 | 012 | Parquet sin formato de tabla: una partición, un fichero | 2026-08-27 | Aceptado |
 | 013 | Todos los modelos dbt son `table` | 2026-08-27 | Aceptado |
 | 014 | OP-01 valida en dos modos: diario y backfill | 2026-08-27 | Aceptado |
+| 015 | Granos reales de EGATUR, ETR y AENA | 2026-09-05 | Aceptado; precisa 008–010 |
+| 016 | Landing raw inmutable antes de bronze | 2026-09-05 | Aceptado |
 
 **Cuándo se escribe uno nuevo:** cuando una decisión aparece dos veces en la
 bitácora, se promueve a ADR y se añade **al final**, sin tocar los anteriores.
@@ -207,9 +213,9 @@ escribir parquet.
 
 ### ADR-005 · Datos transaccionales sintéticos, calibrados y validados
 
-**Contexto — el problema real del proyecto.** Todo lo público en España sobre
-turismo es **mensual y agregado**: FRONTUR es mensual, los pasajeros de AENA son
-mensuales, el gasto turístico es mensual. Con datos desde ~2015 son ~130
+**Contexto — el problema real del proyecto.** Lo público es agregado y mezcla
+periodicidades: FRONTUR y AENA son mensuales; EGATUR 24746 y la mezcla de país
+de destino de Eurostat son anuales. Incluso la serie mensual más larga tiene ~130
 observaciones por serie. **Con eso no se entrena un forecast diario ni se hace
 detección de anomalías transaccional.** Y no existe —ni existirá— ninguna fuente
 pública de transacciones individuales de cambio de divisa.
@@ -501,6 +507,41 @@ como «dato rancio».
 
 ---
 
+### ADR-015 · El modelo conserva el grano real de cada fuente
+
+**Contexto.** La documentación trataba EGATUR 24746 como CCAA × país × mes,
+ETR como destino extranjero mensual y el XLS abierto de AENA como tráfico
+internacional. Las fuentes oficiales no ofrecen esos tres granos.
+
+**Decisión.** EGATUR 24746 es una semilla anual y agrupada; ETR 12497 ancla el
+total mensual extranjero y Eurostat `tour_dem_ttw` aporta una mezcla anual de
+destinos; AENA aporta pasajeros totales de su red y solo se usa tras filtrar
+España. Toda combinación entre esos granos se etiqueta `ESTIMADO` y conserva
+las versiones de los agregados de origen.
+
+**Consecuencias.** El IPF sigue siendo útil, pero demuestra reconciliación con
+marginales, no observación del interior de la matriz. Las comparaciones incluyen
+sensibilidad a la semilla y a la cuota aeroportuaria.
+
+---
+
+### ADR-016 · Landing raw inmutable antes de bronze
+
+**Contexto.** Una fila normalizada de Frankfurter o INE no permite reproducir
+el parser si cambia el esquema original. En cambio, un XLS de AENA sí se estaba
+tratando como archivo crudo. La palabra bronze tenía dos significados.
+
+**Decisión.** Cada descarga guarda primero sus bytes exactos en
+`data/raw/<fuente>/ingested_at=<UTC>/<sha256>.<ext>`. Raw es inmutable. Bronze
+es la representación tabular fuente-fiel, tipada y con metadatos técnicos;
+silver aplica códigos canónicos, deduplicación y reglas de negocio.
+
+**Consecuencias.** Se puede repetir el parseo sin red, comparar versiones y
+auditar revisiones. El coste local es pequeño y la separación se traduce de
+forma directa a una zona landing en S3.
+
+---
+
 ## 4. Flujo de datos, paso a paso
 
 ### Ejecución diaria (05:30 CET)
@@ -508,14 +549,14 @@ como «dato rancio».
 | # | Paso | Componente | Idempotente |
 |---|---|---|---|
 | 1 | Descargar tipos de cambio de D-1 | `bronze_tipos_cambio` | ✅ overwrite partición |
-| 2 | Refrescar ventana móvil de **18 meses** de FRONTUR y EGATUR | `bronze_frontur`, `bronze_egatur` | ✅ overwrite por `anio_mes` |
+| 2 | Refrescar 18 meses de FRONTUR; comprobar si cambió EGATUR anual | `bronze_frontur`, `bronze_egatur` | ✅ por periodo y hash |
 | 3 | Refrescar ETR/FAMILITUR cuando cambie una publicación | `bronze_etr` | ✅ snapshot por periodo y hash |
 | 4 | Descargar el informe de AENA si hay mes nuevo (control por hash) | `bronze_aena` | ✅ snapshot solo si cambia |
 | 5 | Comprobar si Dataestur publicó fichero nuevo (hash) | `bronze_dataestur_*` | ✅ snapshot solo si cambia |
 | 6 | Validar esquemas (Pandera) | asset checks | — |
 | 7 | `dbt build` (silver + IPF + gold + tests) | dbt | ✅ modelos `table` |
 | 7b | **Reconstrucción IPF país × aeropuerto** | `int_turistas_pais_aeropuerto_mes` | ✅ determinista |
-| 8 | Generar compras y ventas sintéticas del día | `sim_transacciones` | ✅ seed derivada de fecha y flujo |
+| 8 | Materializar simulación de meses con ancla publicada | `sim_transacciones` | ✅ semilla por mes y versión |
 | 9 | Recalcular agregados y reconciliar saldos | dbt gold | ✅ |
 | 10 | Ejecutar checks de frescura y volumen | asset checks | — |
 | 11 | Exportar parquet de `gold/` para Power BI | `export_powerbi` | ✅ |
@@ -524,6 +565,11 @@ Si cualquier paso falla, los siguientes **no se ejecutan** (dependencias del
 grafo) y el dato antiguo permanece visible en vez de ser sustituido por basura.
 Eso es una decisión consciente: **datos viejos y correctos > datos frescos y
 erróneos**.
+
+El mes en curso no tiene todavía agregados oficiales: no se genera como si los
+tuviera. El dataset histórico solo materializa meses publicados. Una futura demo
+operativa puede usar un total mensual pronosticado, pero debe guardarlo como
+`ESTIMADO_SIN_ANCLA` y nunca mezclarlo con la validación histórica.
 
 ### Semanal (domingo)
 

@@ -177,16 +177,15 @@ En este proyecto los volúmenes son pequeños, así que:
 | Dataset | Partición | Razón |
 |---|---|---|
 | `bronze/tipos_cambio` | `provider`, `fecha_efectiva` | No confunde el día pedido con el día realmente publicado |
-| `bronze/frontur` | `anio_mes` | La fuente es mensual; el grano de reescritura es el mes |
+| `bronze/frontur` | `anio_mes`, `snapshot_date` | Se consultan meses, pero cada descarga conserva su *vintage* |
 | `bronze/dataestur_*` | `snapshot_date` | Descargas de fichero completo: guardamos la foto de cada descarga |
 | `gold/fct_transacciones` | `anio`, `mes` | Volumen alto, consultas por periodo |
 
 > ⚠️ **Trampa**
-> Particionar `bronze/frontur` por `fecha_descarga` en vez de por `anio_mes` del
-> dato parece razonable y es un error: cuando el INE revise febrero, tendrás dos
-> particiones distintas con febrero dentro y ninguna forma limpia de saber cuál
-> manda. **Particiona por el periodo al que se refiere el dato, no por cuándo lo
-> descargaste.** El "cuándo lo descargaste" va como columna de metadatos
+> Particionar solo por `fecha_descarga` o solo por `anio_mes` pierde una de las
+> dos preguntas. Para fuentes revisables usa ambas: primero periodo del dato y
+> después `snapshot_date`. Silver elige el último conocido a una fecha (*as of*)
+> o el vigente actual; no pisa la historia.
 
 En OP-01 esta regla evita otro fallo silencioso: pedir el domingo puede devolver
 la observación ECB del viernes. `fecha_solicitada` conserva la intención de la
@@ -285,8 +284,8 @@ Consecuencias, las tres:
    - `fecha_evento` (*event time*): a qué periodo se refiere el dato → junio.
    - `fecha_ingesta` (*processing time*): cuándo lo trajimos → 14 de agosto.
 
-**Regla:** particiona y agrupa por `fecha_evento`; guarda `fecha_ingesta` como
-columna de auditoría en todas las tablas bronze.
+**Regla:** el periodo del dato forma parte de la clave analítica y la fecha de
+snapshot conserva la versión. `fecha_ingesta` sigue como metadato exacto.
 
 **Vintages (opcional pero es lo que impresiona).** Si guardas cada versión del
 dato con la fecha en que se conoció, puedes reconstruir *qué sabías en cada
@@ -359,32 +358,39 @@ no va a cambiar bajo sus pies.
 
 ---
 
-## 6. Arquitectura medallón (bronze / silver / gold)
+## 6. Landing raw + arquitectura medallón (bronze / silver / gold)
 
-Tres capas. Lo importante no son los nombres, es **qué está prohibido en cada
-una**.
+Hay una zona de aterrizaje y tres capas. Lo importante no son los nombres, sino
+**qué está prohibido en cada una**.
 
-### 🥉 Bronze — el dato tal cual llegó
+### 📦 Raw — los bytes exactos
 
-- Copia fiel de la fuente. Sin limpiar, sin renombrar, sin convertir tipos.
+- JSON/XLSX tal como llegó, con URL, instante y hash en la ruta/manifiesto.
+- Inmutable y deduplicado por hash.
+- Permite repetir un parser sin red y demostrar qué cambió en la fuente.
+
+### 🥉 Bronze — representación fuente-fiel
+
+- Normaliza estructura y tipos técnicos (JSON anidado → filas, fechas y decimal
+  nativo), sin códigos canónicos, cruces, imputaciones ni lógica de negocio.
 - Se añaden **solo** columnas de metadatos: `_ingested_at`, `_source_url`,
   `_source_hash`, `_pipeline_version`.
 - **Regla de oro: bronze refleja la fuente. Nosotros no editamos filas ni
   aplicamos lógica de negocio.**
 
 > ⚠️ **"Nunca se modifica" es falso, y conviene decirlo bien**
-> Bronze aquí es *append-only o sobrescribible por partición de forma
-> idempotente*: la ingesta reescribe la partición del día, y el pipeline diario
-> refresca **18 meses** de FRONTUR y EGATUR porque el INE revisa. Lo inmutable no
-> es el fichero: es el compromiso de que lo que hay ahí es lo que dijo la fuente.
+> Raw es inmutable. Bronze puede reconstruirse desde raw y publicarse por
+> partición de forma idempotente. Para fuentes revisables se conserva
+> `snapshot_date`, por lo que refrescar 18 meses de FRONTUR añade/reproduce una
+> versión en vez de borrar lo que se sabía antes.
 > Y hay una excepción prevista, no una violación: en un dominio con datos
 > personales, el derecho de supresión del RGPD obliga a poder borrar. Una política
 > de retención forma parte del diseño de bronze, no lo contradice.
 
 > 💡 **Por qué existe esta capa**
 > Es tu red de seguridad. El día que descubras que llevas seis meses convirtiendo
-> mal los códigos de país, puedes reconstruir todo desde bronze **sin volver a
-> llamar a las APIs**. Sin bronze, si la fuente ya no publica ese histórico —o te
+> mal el JSON, puedes reconstruir bronze desde raw **sin volver a llamar a las
+> APIs**. Sin raw, si la fuente ya no publica ese histórico —o te
 > ha limitado el acceso, como hizo OpenSky— has perdido los datos para siempre.
 > Es barato (parquet en columnas homogéneas comprime mucho) y un día te salva.
 
@@ -435,8 +441,9 @@ una fuente, y toda integración vive en modelos `int_`.
 > líneas que hace todo a la vez y es indepurable.
 
 **Correspondencia con el mundo real:** bronze/silver/gold es el vocabulario de
-Databricks; en otras casas lo llaman *raw / staging / marts* (dbt) o *landing /
-cleansed / curated*. Es la misma idea. Conocer los tres juegos de nombres es útil
+Databricks; en otras casas se separan *landing/raw*, *staging/cleansed* y
+*marts/curated*. Los límites exactos varían: poder explicar los nuestros importa
+más que memorizar colores. Conocer los juegos de nombres es útil
 en entrevistas.
 
 ---
@@ -755,8 +762,8 @@ laguna.)*
 3. **Reproducibilidad**: si el crudo está guardado, cualquier cambio en la lógica
    se puede aplicar retroactivamente sin volver a la fuente.
 
-Este proyecto es **ELT para las fuentes públicas**: Python extrae y carga
-(bronze) y la transformación es SQL en dbt sobre DuckDB. Con **dos excepciones
+Este proyecto es **ELT para las fuentes públicas**: Python extrae a raw y carga
+bronze; la transformación es SQL en dbt sobre DuckDB. Con **dos excepciones
 declaradas**, porque no son razonablemente expresables en SQL: la reconstrucción
 por IPF (NumPy) y el simulador de transacciones. La segunda además *crea* el dato
 de gold, así que decir "ELT puro" sería falso.

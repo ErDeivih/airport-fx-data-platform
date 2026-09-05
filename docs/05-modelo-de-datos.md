@@ -14,7 +14,7 @@
 | Flags | Prefijo `es_` (`es_actual`, `es_festivo`) |
 | Fechas | `DATE`; instantes `TIMESTAMP` en **UTC**, con columna aparte de hora local |
 | Importes | `DECIMAL(18,2)` — **nunca `FLOAT` para dinero** |
-| Tipos de cambio | `DECIMAL(18,6)` |
+| Tipos de cambio | `DECIMAL(18,10)` |
 | Metadatos técnicos | Prefijo `_` (`_ingested_at`, `_source_hash`) |
 | Códigos de país | **ISO 3166-1 alpha-2** |
 | Códigos de divisa | **ISO 4217** |
@@ -24,11 +24,19 @@
 > totales no cuadran con los detalles por céntimos. Es un clásico que en una
 > entrevista de datos financieros se pregunta.
 
+En el límite JSON, el normalizador conserva el número como texto/`Decimal` para
+no introducir coma flotante. Antes de escribir Parquet se convierte a un tipo
+decimal nativo (`decimal128`); **texto decimal es una representación de
+intercambio, no el tipo físico de almacenamiento**.
+
 ---
 
-## 1. 🥉 Capa Bronze
+## 1. 📦 Raw y 🥉 Bronze
 
-**Regla:** copia fiel de la fuente + metadatos. Nada más.
+**Raw** conserva los bytes exactos e inmutables de cada respuesta o fichero,
+nombrados por SHA-256. **Bronze** es su forma tabular fuente-fiel: tipos técnicos,
+estructura normalizada y metadatos, pero sin códigos canónicos ni reglas de
+negocio. Así se puede repetir un parser nuevo sin volver a llamar a la fuente.
 
 ### Metadatos obligatorios en toda tabla bronze
 
@@ -38,6 +46,8 @@
 | `_source_url` | `VARCHAR` | De dónde exactamente |
 | `_source_hash` | `VARCHAR` | SHA-256 del payload crudo |
 | `_pipeline_version` | `VARCHAR` | SHA corto del commit que lo generó |
+| `_snapshot_at` | `TIMESTAMP` (UTC) | Versión de descarga usada para este registro |
+| `_published_at` | `TIMESTAMP` (nullable) | Cuándo la fuente hizo pública esa versión |
 
 > 💡 **`_pipeline_version`** es lo que te permite responder «este dato raro,
 > ¿lo generó el código antes o después de arreglar aquel bug?». Cuesta dos líneas
@@ -47,10 +57,13 @@
 
 | Tabla | Partición | Origen |
 |---|---|---|
+| `raw/<fuente>` | `ingested_at=UTC/<sha256>.<ext>` | Payload exacto de red |
 | `bronze/tipos_cambio` | `provider={key}/fecha_efectiva=YYYY-MM-DD` | Frankfurter v2 filtrado y expandido |
-| `bronze/frontur` | `tabla={id}/anio_mes=YYYY-MM` | INE Tempus3 |
-| `bronze/egatur` | `anio_mes=YYYY-MM` | INE Tempus3, tabla 24746 |
-| `bronze/aena` | `anio_mes=YYYY-MM` | AENA (xls original, sin transformar) |
+| `bronze/frontur` | `tabla={id}/anio_mes=YYYY-MM/snapshot_date=YYYY-MM-DD` | INE Tempus3; conserva revisiones |
+| `bronze/egatur` | `tabla=24746/anio=YYYY/snapshot_date=YYYY-MM-DD` | INE Tempus3 anual; conserva revisiones |
+| `bronze/etr` | `tabla=12497/anio_mes=YYYY-MM/snapshot_date=YYYY-MM-DD` | INE Tempus3, total emisor mensual |
+| `bronze/eurostat_tour_dem_ttw` | `anio=YYYY/snapshot_date=YYYY-MM-DD` | Mezcla anual de destino |
+| `bronze/aena` | `anio_mes=YYYY-MM/snapshot_date=YYYY-MM-DD` | Ranking mensual español y posibles revisiones |
 | `bronze/dataestur_gasto` | `snapshot_date=YYYY-MM-DD` | Dataestur (xlsx) |
 | `bronze/dataestur_clima` | `snapshot_date=YYYY-MM-DD` | Dataestur (xlsx) |
 | `bronze/festivos` | `anio=YYYY` | `holidays` + semillas |
@@ -118,34 +131,34 @@ de los valores. Un país sin mapear se convierte en `null` y desaparece del
 análisis en silencio → test `not_null` sobre `pais_iso2` **más** un test de
 cobertura del diccionario.
 
-### `silver_egatur_gasto` — la semilla del IPF ⭐
+### `silver_egatur_gasto` — la semilla estructural del IPF ⭐
 
-Grano: **CCAA × país de residencia × mes**.
+Grano: **grupo de CCAA × grupo de país de residencia × año**. No se expande aquí
+a países/CCAA individuales: esa estimación pertenece a la reconstrucción.
 
 | Columna | Tipo | Notas |
 |---|---|---|
-| `anio_mes` | `DATE` | |
-| `ccaa_codigo` | `VARCHAR(2)` | |
-| `pais_iso2` | `VARCHAR(2)` | |
+| `anio` | `SMALLINT` | Año observado |
+| `ccaa_grupo_codigo`, `ccaa_literal` | `VARCHAR` | Grupo publicado y literal original |
+| `pais_grupo_codigo`, `pais_literal` | `VARCHAR` | Grupo publicado; no fingir ISO2 |
 | `gasto_eur` | `DECIMAL(18,2)` | |
-| `es_suprimido` | `BOOLEAN` | Celda vacía por secreto estadístico |
+| `estado_valor` | `VARCHAR` | Observado, ausente o símbolo estadístico tras perfilar la tabla |
 
-> ⚠️ **Las celdas suprimidas por secreto estadístico no son ceros.** El INE
-> oculta valores con muestra insuficiente. Si entran al IPF como cero, esa
-> combinación CCAA×país **nunca podrá recibir masa**, y estarás afirmando que
-> ningún finlandés visita Extremadura. Tratamiento: marcarlas con
-> `es_suprimido` y sustituirlas por un valor pequeño (*smoothing*) antes del
-> IPF, **declarando el criterio usado**.
+> ⚠️ **Ausente no significa cero.** Antes de hablar de secreto estadístico o
+> aplicar *smoothing*, el perfilado debe identificar los símbolos y notas reales
+> de la tabla 24746. Un cero observado, una celda no aplicable y una celda vacía
+> son estados distintos. El tratamiento se configura y se somete a sensibilidad.
 
 ### `silver_etr_viajes_emisores`
 
-Grano: **destino publicado × periodo oficial × tabla/serie**. No se fuerza mes
-si el cruce elegido solo está disponible por trimestre.
+Grano ETR 12497: **tipo de destino publicado × mes × tabla/serie**. En el MVP se
+usa `Extranjera` como total emisor mensual; el país se incorpora después como
+estimación mediante Eurostat anual.
 
 | Columna | Tipo | Notas |
 |---|---|---|
 | `periodo_inicio`, `periodo_fin` | `DATE` | Límites reales del dato |
-| `periodicidad` | `VARCHAR` | `MENSUAL`, `TRIMESTRAL` o `ANUAL` |
+| `periodicidad` | `VARCHAR` | `MENSUAL` para el contrato 12497 |
 | `destino_codigo`, `destino_literal` | `VARCHAR` | Código normalizado y literal conservado |
 | `viajes` | `DECIMAL(18,2)` | Unidad exacta guardada; encuesta, no transacciones de cambio |
 | `gasto_eur` | `DECIMAL(18,2)` | Solo si existe en el mismo contrato de tabla |
@@ -153,9 +166,10 @@ si el cruce elegido solo está disponible por trimestre.
 | `es_provisional`, `_version_dato` | | Revisión trazable |
 | `tabla_ine_id`, `unidad` | `VARCHAR` | Linaje del cruce elegido |
 
-**Tests:** periodo válido; periodicidad aceptada; destino normalizable; unidad
-estable; no mezclar una serie mensual y otra trimestral bajo la misma clave;
-reconciliación con el total de viajes al extranjero del periodo.
+**Tests:** periodo válido; destino `Extranjera` presente; unidad estable;
+unicidad por serie/mes; cero filas y cuerpo vacío son error; reconciliación con
+el total publicado. La tabla estimada país/divisa se prueba aparte contra el
+total mensual ETR y la suma anual de pesos Eurostat.
 
 ### `silver_pasajeros_aeropuerto`
 
@@ -167,8 +181,14 @@ Grano: **aeropuerto × mes**. Origen: **AENA** (no Dataestur — ver
 | `anio_mes` | `DATE` |
 | `aeropuerto_iata` | `VARCHAR(3)` |
 | `pasajeros_total` | `INTEGER` |
-| `pasajeros_internacional` | `INTEGER` |
+| `aeropuerto_literal` | `VARCHAR` |
 | `ccaa_codigo` | `VARCHAR(2)` |
+| `es_provisional` | `BOOLEAN` |
+
+**Tests:** solo hoja `Ranking mensual`; suma de aeropuertos igual a `Total
+Aeropuertos Españoles`; ninguna fila de total; cobertura completa del diccionario
+literal → IATA/CCAA; no entran aeropuertos de Brasil o Reino Unido; valores no
+negativos. No existe `pasajeros_internacional` en este contrato.
 
 ### `silver_calendario_festivos`
 
@@ -228,6 +248,9 @@ marcar `es_imputado`, pero no convierte esa imputación en publicación real.
 | `zona` | `VARCHAR` | `LLEGADAS`/`SALIDAS`/`TRANSITO` |
 | `ciudad`, `provincia`, `ccaa` | `VARCHAR` | |
 | `tipo_trafico` | `VARCHAR` | `HUB`/`VACACIONAL`/`REGIONAL` |
+| `lead_time_dias`, `periodo_revision_dias` | `SMALLINT` | Horizonte operativo de reposición |
+| `capacidad_caja_eur`, `lote_minimo_eur` | `DECIMAL(18,2)` | Restricciones, no datos observados |
+| `coste_fijo_reposicion_eur` | `DECIMAL(18,2)` | Parámetro de escenario |
 | `valido_desde`, `valido_hasta` | `DATE` | `9999-12-31` = vigente |
 | `es_actual` | `BOOLEAN` | |
 
@@ -263,6 +286,18 @@ marcar `es_imputado`, pero no convierte esa imputación en publicación real.
 | `continente`, `region` | |
 | `es_ue`, `es_zona_euro` | `BOOLEAN` |
 | `es_alto_riesgo_gafi` | `BOOLEAN` ← para AML |
+
+### Puentes de asignación estimada
+
+- `br_aeropuerto_oficina`: aeropuerto × oficina × sentido × vigencia, con
+  `peso_asignacion` que suma 1 por aeropuerto/sentido. `zona=LLEGADAS` informa
+  compras y `SALIDAS` ventas; `TRANSITO` exige una regla explícita.
+- `br_pais_divisa`: país × divisa × sentido × vigencia, con peso que suma 1.
+  Un país puede usar varias divisas y una divisa varios países. Países de la zona
+  euro no generan divisa extranjera EUR en el inventario.
+
+Ambos puentes proceden de semillas versionadas y son `ESTIMADO`; evitan esconder
+el reparto aeropuerto→oficina o país→divisa dentro del simulador.
 
 ### `dim_cliente` (sintética, para AML)
 
@@ -341,7 +376,7 @@ usar «demanda» para dos movimientos de stock opuestos.
 | `fecha_sk`, `oficina_sk`, `divisa_sk` | | FK |
 | `n_compras_divisa`, `n_ventas_divisa` | `INTEGER` | ✅, pero no se compensan |
 | `compras_divisa_eur` | `DECIMAL(18,2)` | ✅; entrada orgánica de stock extranjero |
-| `ventas_divisa_eur` | `DECIMAL(18,2)` | ✅; salida de stock extranjero y objetivo principal del forecast |
+| `ventas_divisa_eur` | `DECIMAL(18,2)` | ✅; valoración de la salida, no objetivo físico del forecast |
 | `compras_divisa_unidades`, `ventas_divisa_unidades` | `DECIMAL(18,6)` | ✅ solo dentro de la misma divisa |
 | `flujo_neto_divisa_unidades` | `DECIMAL(18,6)` | compras − ventas; descriptivo, no mide servicio |
 | `margen_eur` | `DECIMAL(18,2)` | ✅ |
@@ -382,6 +417,27 @@ La reconciliación diaria obligatoria, en **unidades de la divisa**, es:
 eventos se conserva en la simulación intradiaria: dos días con el mismo flujo
 neto pueden tener niveles de servicio distintos.
 
+El objetivo del forecast es `ventas_solicitadas_unidades` por divisa, antes de
+la censura por stock. Entrenar con ventas atendidas haría que el modelo aprendiera
+las limitaciones de la política anterior como si fueran demanda del cliente.
+
+### Tablas analíticas necesarias
+
+| Tabla | Grano | Finalidad |
+|---|---|---|
+| `fct_tipos_valoracion_diaria` | día × divisa × política | Último tipo conocido *as of*, con `es_imputado`; valora saldo sin contaminar volatilidad |
+| `fct_forecast` | origen × horizonte × oficina × divisa × cuantil | Predicción en unidades, versión de modelo y fecha límite de información |
+| `fct_politica_simulada` | política × origen × oficina × divisa × día | Pedido, llegada, stock, servicio y coste para comparar políticas |
+| `fct_calidad_datos` | ejecución × fuente × partición × control | Filas, nulos, frescura, cobertura, estado y diferencia de reconciliación |
+| `fct_flujos_horarios` | hora × oficina × divisa × sentido | Agregado operativo sin exponer alta cardinalidad en Power BI |
+| `sim_etiquetas_aml` | transacción × tipología × versión | Etiqueta sintética separada del hecho y del score predicho |
+
+`fct_saldo_diario` es la salida de una **simulación ordenada por periodo**, no un
+modelo dbt que calcule cada fecha de forma aislada. Parte de un saldo inicial
+versionado, genera decisiones de reposición/retirada, procesa eventos y publica
+el cierre. Reejecutar el mismo escenario completo produce el mismo resultado;
+un cambio de política crea otra versión, no pisa la anterior.
+
 ---
 
 ## 4. Diccionario de tests de calidad
@@ -399,11 +455,11 @@ neto pueden tener niveles de servicio distintos.
 | Volumen | Filas del día vs media móvil | Test propio con umbral |
 | Frescura | Antigüedad máxima | `dbt source freshness` |
 
-> 💡 **El test de reconciliación es el más importante del proyecto.** Es lo que
-> demuestra que el simulador no se inventa la realidad. Debe ser un test que
-> **falla** si la desviación supera la tolerancia, no un gráfico bonito en un
-> notebook. Un test que puede fallar es una afirmación; un gráfico es una
-> ilustración.
+> 💡 **La reconciliación es necesaria, pero no valida la realidad.** Demuestra
+> que la desagregación conserva el agregado que recibió y detecta errores de
+> muestreo/redondeo. Si el total se impone por construcción, cuadrarlo es una
+> invariante, no evidencia externa de fidelidad. El simulador necesita además
+> una señal retenida, sensibilidad y un techo de rendimiento.
 
 ---
 

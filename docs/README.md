@@ -17,7 +17,7 @@ primera vez.
 | 08 | [Forecasting y tesorería](08-forecasting.md) | Newsvendor, cuantiles, backtesting, métricas de negocio | Fase 5 |
 | 09 | [AML / detección](09-aml.md) | Reglas + anomalía + grafo, desbalanceo, explicabilidad | Fase 6 |
 | 10 | [RAG normativo](10-rag-normativo.md) | Corpus, chunking, recuperación híbrida, evaluación | Fase 7 |
-| 11 | [Roadmap](11-roadmap.md) | Ciclos de 12–16 semanas para aprender y publicar, con criterios de "hecho" | Al planificar |
+| 11 | [Roadmap](11-roadmap.md) | Ciclos de un MVP estimado en ~30 semanas, con criterios de "hecho" | Al planificar |
 | 12 | [Runbook](12-runbook.md) | Cómo se ejecuta, cómo se hace backfill, qué hacer cuando falla | En operación |
 | 13 | [Convenciones](13-convenciones.md) | Nombres, git, tests, estructura de módulos | Continuamente |
 | 14 | [Glosario](14-glosario.md) | Cada término técnico en una frase | Cuando algo suene a chino |
@@ -26,6 +26,7 @@ primera vez.
 | 17 | [Estado de verificación](17-estado-de-verificacion.md) | **Qué está verificado, qué es supuesto y qué queda abierto.** Con el registro de correcciones | Antes de la fase 1, y al cerrar cada fase |
 | 18 | [Itinerario profesional: datos e IA](18-itinerario-profesional-datos-e-ia.md) | Qué aprender para Data Engineer, Analyst, Science y AI Engineering; matemáticas, RAG, fine-tuning y *harnesses* | Antes de planificar o añadir una fase de IA |
 | 19 | [Arnés de agentes y DeepSeek](19-arnes-de-agentes-y-deepseek.md) | Permisos, coste, evaluación y control humano para usar IA al programar | Solo después del MVP o en una prueba aislada |
+| 20 | [Calidad, limpieza y trazabilidad](20-calidad-y-limpieza.md) | Qué se limpia en raw/bronze/silver, controles por fuente y definición de listo | Antes de implementar cada ingesta |
 | — | [Estado real del proyecto](../ESTADO-DEL-PROYECTO.md) | Qué existe, qué es diseño futuro y cuál es la siguiente tarea | **Siempre primero** |
 | — | [`scripts/validar_diseno.py`](../scripts/validar_diseno.py) | **Validación ejecutable**: 23 comprobaciones sobre idempotencia, IPF, particionado, newsvendor y reproducibilidad | Ejecútalo el día 1 |
 | — | [`scripts/validar_documentacion.py`](../scripts/validar_documentacion.py) | Enlaces, numeración y contradicciones críticas de la documentación | Después de cambiar cualquier Markdown |

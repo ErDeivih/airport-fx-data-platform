@@ -225,11 +225,12 @@ Necesito ver la **estructura real** del fichero para escribir el parser sin
 adivinar.
 
 1. Entra en `https://www.aena.es/es/estadisticas/informes-mensuales.html`
-2. Descarga **un** informe mensual en **XLS** (por ejemplo, junio de 2026)
+2. Descarga **un** informe mensual en **XLSX** (julio de 2026 ya fue perfilado)
 3. Ponlo en `F:\aprendizaje\datos e ia\muestras\`
 
-📝 Con eso escribo el parser de verdad, con sus casos límite. Sin eso, escribiría
-un `read_excel` genérico que fallará en la primera fila combinada.
+📝 La estructura ya se verificó el 05-09-2026: `Ranking mensual` frente a
+acumulado, bloques pasajeros/operaciones/carga, totales y redes de tres países.
+Antes del parser se recorta una fixture legal y pequeña que conserve esos casos.
 
 > 💡 **Fíjate también en cómo se construye la URL de descarga** al pulsar sobre un
 > mes. Si sigue un patrón (`..._Junio_2026.xls`), la ingesta se automatiza sin
@@ -245,9 +246,9 @@ curl.exe "https://servicios.ine.es/wstempus/js/ES/TABLAS_OPERACION/EGATUR?det=2&
 curl.exe "https://servicios.ine.es/wstempus/js/ES/TABLAS_OPERACION/ETR?det=2&tip=A" -o muestras\tablas_etr.json
 ```
 
-Con eso fijo los ids exactos de las tablas de **turistas por CCAA de destino** y
-de **gasto por CCAA × país** (la semilla del IPF), en vez de dejarlos como
-"pendiente de descubrir".
+EGATUR 24746 y ETR 12497 ya están fijadas. Falta localizar los ids exactos de
+FRONTUR por CCAA/vía y congelar variables/unidades. Un HTTP 200 con cuerpo vacío
+se considera error de fuente, no catálogo vacío válido.
 
 ---
 
@@ -332,8 +333,8 @@ CUENTAS
 
 MATERIAL (esto me bloquea a mí)
 [ ] D1  URLs de Dataestur
-[ ] D2  Un XLS mensual de AENA en muestras\
-[ ] D3  JSON de TABLAS_OPERACION de FRONTUR, EGATUR y ETR/FAMILITUR; ids y variables elegidos con fecha
+[x] D2  Estructura de un XLSX mensual AENA perfilada; fixture recortada pendiente
+[ ] D3  FRONTUR por CCAA/vía pendiente; EGATUR 24746 y ETR 12497 identificadas
 
 DECISIONES
 [ ] E1  Alcance elegido: ______

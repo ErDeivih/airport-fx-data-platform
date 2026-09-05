@@ -93,16 +93,15 @@ def cargar_yaml() -> dict:
     return yaml.safe_load(RUTA_CONFIG.read_text(encoding="utf-8"))
 
 
-def test_config_real_tiene_nueve_aprobadas_y_dos_pendientes(politica):
-    assert len(politica.fuentes) == 9
-    assert politica.pendientes == {"AED", "PEN"}
+def test_config_real_tiene_ocho_aprobadas_y_tres_pendientes(politica):
+    assert len(politica.fuentes) == 8
+    assert politica.pendientes == {"AED", "EGP", "PEN"}
 
 
-def test_agrupa_nueve_divisas_en_tres_proveedores(politica):
+def test_agrupa_ocho_divisas_en_dos_proveedores(politica):
     grupos = agrupar_por_proveedor(politica)
-    assert set(grupos) == {"ECB", "BAM", "CBE"}
+    assert set(grupos) == {"ECB", "BAM"}
     assert grupos["BAM"] == ["MAD"]
-    assert grupos["CBE"] == ["EGP"]
 
 
 def test_rate_type_null_se_rechaza_en_configuracion():
@@ -406,7 +405,7 @@ def test_los_decimales_de_jpy_llegan_a_la_politica(politica):
 
 
 def test_el_calendario_del_proveedor_llega_a_la_politica(politica):
-    assert politica.fuentes["EGP"].fin_de_semana == frozenset({4, 5})
+    assert "EGP" not in politica.fuentes
     assert politica.fuentes["GBP"].fin_de_semana == frozenset({5, 6})
 
 

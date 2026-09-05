@@ -5,9 +5,9 @@
 
 ## 1. Por qué existe
 
-Todo lo público sobre turismo en España es **mensual y agregado**. Con ~130
-observaciones por serie no se entrena un forecast diario, no se analizan patrones
-horarios y no se hace detección de anomalías transaccional. Y no existe ninguna
+Lo público es **agregado y mezcla periodicidades mensual y anual**. Incluso las
+series mensuales tienen ~130 observaciones; no bastan para observar demanda
+diaria, patrones horarios ni anomalías transaccionales. Y no existe ninguna
 fuente pública de transacciones individuales de cambio de divisa — ni la va a
 haber.
 
@@ -17,8 +17,9 @@ agregados oficiales de forma explícita, calibrada y validada**.
 > 🎯 **Entrevista**
 > «Los agregados mensuales oficiales son la verdad conocida. El simulador los
 > desagrega a transacción usando perfiles de comportamiento documentados, y la
-> validación consiste en demostrar que al reagregar reproduzco las cifras del
-> INE dentro de una tolerancia declarada. Es el mismo enfoque que usan los
+> reconciliación exige que al reagregar conserve las cifras del INE. Como eso es
+> necesario pero parcialmente tautológico, evalúo además sensibilidad y una
+> señal retenida cuando existe. Es el mismo enfoque que usan los
 > datasets académicos de AML, y por la misma razón: los datos reales no son
 > accesibles.»
 
@@ -66,8 +67,8 @@ Lo que hay:
 |---|---|---|
 | Turistas por país × mes | FRONTUR 10822 | **Marginal de filas** |
 | Turistas por CCAA × mes | FRONTUR | **Marginal de columnas** |
-| Gasto por CCAA × país × mes | **EGATUR 24746** | **Semilla** (la estructura inicial) |
-| Pasajeros por aeropuerto × mes | AENA | Reparto CCAA → aeropuerto |
+| Gasto por grupo de CCAA × grupo de país × año | **EGATUR 24746** | **Semilla anual agrupada** |
+| Pasajeros totales por aeropuerto español × mes | AENA | Proxy para reparto CCAA → aeropuerto |
 
 **La técnica: IPF (Iterative Proportional Fitting)**, también llamado *raking* o
 algoritmo RAS. Es el método estándar para estimar una tabla de contingencia
@@ -76,7 +77,7 @@ cuando conoces sus marginales y tienes una estructura de referencia.
 **El algoritmo, que es más simple de lo que suena:**
 
 ```
-M ← semilla (estructura de EGATUR: gasto por CCAA × país, normalizado)
+M ← semilla anual agrupada de EGATUR, expandida y normalizada
 
 repetir hasta convergencia:
     # 1. Ajustar filas: que cada país sume su total de FRONTUR
@@ -96,47 +97,50 @@ la semilla; por eso se detectan filas/columnas sin soporte y existe un máximo d
 iteraciones.
 
 🔒 **Comprobado ejecutando el algoritmo** (`scripts/validar_diseno.py`, V3): con
-25 países × 17 CCAA y marginales simuladas, la versión reforzada **converge en
+25 países × 17 CCAA **sintéticos para estresar el algoritmo** —no es el esquema
+real de la tabla 24746—, la versión reforzada **converge en
 10 iteraciones** y cada marginal queda dentro de tolerancia (máximo relativo
 6,31·10⁻⁵). El tope de 50 iteraciones es holgado para ese caso de prueba, no una
 garantía universal.
 
 > ⚠️ **La constante de *smoothing* no es arbitraria: es un parámetro del modelo.**
-> Al sustituir las celdas suprimidas por secreto estadístico hay que elegir un
+> Primero se perfilan los símbolos reales de la tabla; solo si se confirma una
+> celda suprimida se sustituye y hay que elegir un
 > valor. En la validación se usó `mínimo_positivo × 0,01` y la celda acabó
 > recibiendo **0,2 turistas al mes** — es decir, un smoothing tan pequeño equivale
 > casi a dejar el cero.
 >
 > **Elígelo conscientemente y documenta el criterio.** Una regla defendible: el
-> valor suprimido está por debajo del umbral de publicación del INE, así que
-> usar **la mitad de ese umbral** es una estimación razonable y justificable,
+> si la fuente documenta un umbral de publicación, usar **la mitad de ese
+> umbral** puede ser una estimación razonable y justificable,
 > mucho mejor que un épsilon elegido a ojo. Y haz **análisis de sensibilidad**:
 > si el resultado del IPF cambia mucho con el smoothing, es que hay demasiadas
 > celdas suprimidas y conviene agregar países.
 
-**Después, CCAA → aeropuerto** con la cuota de pasajeros internacionales de AENA:
+**Después, CCAA → aeropuerto** con la cuota de pasajeros totales de AENA:
 
 ```
-turistas(p, a, m) = turistas_ipf(p, ccaa(a), m) × pax_internacional(a, m)
+turistas(p, a, m) = turistas_ipf(p, ccaa(a), m) × pax_total(a, m)
                                                   ─────────────────────────
-                                                  Σ pax_int. de la CCAA
+                                                  Σ pax_total de la CCAA
 ```
 
 > 💡 **Por qué esto es defendible.** Las marginales oficiales se
 > respetan dentro de la tolerancia: el total de británicos coincide con el INE y el total
 > de Baleares también. Lo único estimado es la estructura interna, y esa se
-> apoya en un dato oficial (el gasto por CCAA y país), no en una suposición. Es
+> apoya en datos oficiales, pero la expansión anual→mensual y grupos→categorías
+> sí son supuestos. Es
 > exactamente el mismo procedimiento que se usa para construir poblaciones
 > sintéticas a partir del censo en microsimulación y en modelos de transporte.
 
 > ⚠️ **Los tres supuestos que hay que declarar en el README.** No los escondas:
 > declararlos es lo que hace defendible el trabajo.
-> 1. La estructura de **gasto** por CCAA×país aproxima la estructura de
->    **turistas** por CCAA×país. (Razonable; sesgada si el gasto medio varía
->    mucho por nacionalidad dentro de una CCAA.)
+> 1. La estructura **anual y agrupada** de gasto aproxima la estructura mensual
+>    de turistas; la expansión de grupos debe quedar trazada y someterse a
+>    sensibilidad.
 > 2. Dentro de una CCAA, los turistas de todos los países se reparten entre
->    aeropuertos proporcionalmente al tráfico internacional. Pasajeros no son
->    turistas y el campo de AENA puede incluir salidas/conexiones; además hay
+>    aeropuertos proporcionalmente al tráfico **total**. Pasajeros no son
+>    turistas y AENA mezcla doméstico, salidas, llegadas y conexiones; además hay
 >    aeropuertos con rutas muy concentradas en un país.
 > 3. La CCAA de **destino principal** aproxima la CCAA de **entrada**. (Falso
 >    para quien vuela a Madrid y va a otra comunidad.)
@@ -178,14 +182,14 @@ turistas(p, a, m)                       ← salida del IPF (anclado en datos rea
 FRONTUR/EGATUR apoyan este lado **receptor**. El resultado representa entradas
 orgánicas al stock extranjero, no salidas.
 
-**B. `VENTA_DIVISA`: el cliente entrega EUR y recibe divisa extranjera.** El
-ancla es ETR/FAMILITUR: viajes de residentes en España al extranjero y, cuando
-la tabla elegida lo permita, gasto/destino/motivo. El agregado trimestral se
-desagrega a mes y aeropuerto con pesos documentados y después se reconcilia de
-nuevo con el total oficial:
+**B. `VENTA_DIVISA`: el cliente entrega EUR y recibe divisa extranjera.** ETR
+12497 ancla el total mensual de viajes/gasto con destino `Extranjera`; no aporta
+el país. La mezcla anual de destinos de Eurostat `tour_dem_ttw` distribuye ese
+total a país/divisa. El reparto anual→mensual→aeropuerto es estimado, conserva
+ambas versiones de origen y se reconcilia de nuevo con el total oficial:
 
 ```
-viajes_residentes(destino, periodo_oficial)
+viajes_etr_extranjero(mes) × peso_eurostat(destino, año)
   × propension_compra_efectivo(destino)
   × importe_medio_cambio(destino)
   × cuota_salida_aeropuerto(a, destino)
@@ -255,6 +259,12 @@ individuales, usando generadores separados por sentido:
 5. **Margen aplicado**: spread sobre el tipo institucional trazado que depende de la divisa
    (mayor en exóticas), del importe (menor en importes grandes) y del canal.
 
+> ⚠️ **La media log-normal se parametriza, no se adivina.** Si
+> `X ~ LogNormal(μ, σ)`, entonces `E[X] = exp(μ + σ²/2)`. Para que el ticket medio
+> sea `t`, se usa `μ = ln(t) − σ²/2`; `μ = ln(t)` inflaría el agregado por
+> `exp(σ²/2)`. Poisson y el redondeo añaden desviación: se mide y, si se corrige,
+> se hace con un ajuste final trazado que respete denominaciones, nunca oculto.
+
 > ⚠️ **El redondeo psicológico no es un detalle estético.** Es exactamente la
 > textura que necesita el módulo de AML: la detección de *structuring* busca
 > importes justo por debajo de un umbral, y si todos los importes legítimos son
@@ -323,7 +333,7 @@ sus salidas** y se enlaza desde el README. Contiene estas pruebas:
 |---|---|---|
 | V0 | **Marginales del IPF** vs. FRONTUR | Desviación < 0,01 % (por construcción) |
 | V1 | **Reconciliación de compras** con su ancla FRONTUR/EGATUR | Umbral definido tras perfilar revisiones y cobertura |
-| V2 | **Reconciliación de ventas** con su ancla ETR/FAMILITUR | Umbral definido tras perfilar periodicidad y cobertura |
+| V2 | **Reconciliación de ventas** con ETR 12497 y pesos Eurostat | Total mensual ETR exacto; pesos anuales suman 1; sensibilidad publicada |
 | V3 | Mezcla de divisas por aeropuerto vs. mezcla esperada de pasajeros | Correlación > 0,9 |
 | V4 | Forma de la distribución de importes | Log-normal, coeficiente de asimetría en rango |
 | V5 | Estacionalidad reproducida | Índices mensuales dentro de ±5 % de los del INE |
@@ -331,23 +341,24 @@ sus salidas** y se enlaza desde el README. Contiene estas pruebas:
 | V7 | Ausencia de artefactos | Sin días imposibles, sin importes negativos, sin divisas fuera de catálogo |
 | V8 | **Prevalencia AML** | La proporción etiquetada es la configurada ± tolerancia |
 
-**V0, V1 y V6 son las que importan de verdad.** V1 demuestra fidelidad; V6 demuestra
-que el proyecto es reproducible por otra persona, que es lo que separa un
-proyecto serio de una demo.
+**V0/V1 comprueban conservación; V6, reproducibilidad.** Cuadrar un total
+impuesto por construcción no demuestra que el reparto interno sea real. La
+fidelidad exige una señal externa retenida, sensibilidad y un techo de
+rendimiento; si no existe señal adecuada, se publica esa limitación.
 
 **Reproducibilidad, en concreto:**
 
 ```python
-# La semilla se deriva de la fecha, no es global.
-# Así, regenerar el día D no altera el día D+1 → el simulador es idempotente.
-def semilla_del_dia(fecha: date, base: int) -> int:
-    return base + int(fecha.strftime("%Y%m%d"))
+# El proceso autocorrelado se genera por mes con una semilla del periodo.
+# Se persiste el vector diario; releer un día no vuelve a sortear sus vecinos.
+def semilla_del_mes(anio_mes: str, base: int) -> int:
+    return base + int(anio_mes.replace("-", ""))
 ```
 
 > 💡 **Esto es idempotencia aplicada a la aleatoriedad.** Un `np.random.seed()`
-> global obliga a regenerar toda la historia para reproducir un día. Con la
-> semilla derivada de la fecha, cada partición es independiente y reproducible
-> por separado — igual que el resto del pipeline.
+> global obliga a regenerar toda la historia. Una semilla independiente por día
+> impediría autocorrelación y shocks de varios días. La unidad reproducible del
+> ruido es el mes: se genera una vez, se corta por día y se conserva su versión.
 
 ## 6. Lo que el simulador NO debe hacer
 
@@ -403,22 +414,23 @@ from fx.sim import Simulador
 
 sim = Simulador.desde_config("config/parametros_simulador.yml")
 
-# Genera un día (idempotente, semilla derivada de la fecha)
-df = sim.generar_dia(fecha=date(2026, 3, 15))
+# Genera el mes como unidad del ruido autocorrelado y selecciona un día
+mes = sim.generar_mes(anio_mes="2026-03")
+df = mes.para_fecha(date(2026, 3, 15))
 
-# Backfill: el MISMO código, otra fecha
-for f in rango(date(2019,1,1), date(2026,8,19)):
-    sim.generar_dia(f)
+# Backfill: el mismo código, otro mes
+for m in meses("2019-01", "2026-08"):
+    sim.generar_mes(m)
 
 # Validación
 informe = sim.validar(desde=date(2019,1,1), hasta=date(2026,8,19))
-assert informe.reconciliacion_mensual_p95 < 0.08
+assert informe.cumple(config.tolerancias_reconciliacion)
 ```
 
 ## 9. Criterios de "hecho"
 
 - [ ] IPF converge y las marginales cuadran con FRONTUR (etapa 0)
-- [ ] Tabla y variables exactas de ETR/FAMILITUR descubiertas, perfiladas y congeladas
+- [ ] ETR 12497 y Eurostat `tour_dem_ttw` perfilados y congelados en fixtures
 - [ ] Compras y ventas se generan, reconcilian y prueban por separado
 - [ ] Los tres supuestos del IPF declarados en el README
 - [ ] `config/parametros_simulador.yml` con **todos** los parámetros comentados y justificados

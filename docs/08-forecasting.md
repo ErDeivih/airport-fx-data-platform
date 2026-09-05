@@ -33,14 +33,15 @@ Con `p ≫ h`, la cantidad óptima **no es la media prevista**.
 
 ### El problema del vendedor de periódicos (*newsvendor*)
 
-Clásico de investigación operativa, con solución cerrada. Si la demanda `D` tiene
-función de distribución `F`, la cantidad que minimiza el coste esperado es:
+Clásico de investigación operativa. Si la demanda `D` de **un único ciclo**
+tiene distribución `F`, coste unitario de falta `p` y coste unitario acumulado
+de sobrante durante ese mismo ciclo `h_ciclo`, la cantidad óptima es:
 
 ```
-q* = F⁻¹( p / (p + h) )
+q* = F⁻¹( p / (p + h_ciclo) )
 ```
 
-El cociente `p/(p+h)` se llama **ratio crítico** y es directamente el **cuantil**
+El cociente `p/(p+h_ciclo)` se llama **ratio crítico** y es el **cuantil**
 que hay que pedir.
 
 | Si quedarse corto cuesta… | Ratio crítico | Cuantil objetivo |
@@ -54,8 +55,8 @@ que hay que pedir.
 > El modelo **no debe predecir un número. Debe predecir una distribución** — o al
 > menos varios cuantiles.
 
-🔒 **Comprobado numéricamente** (`scripts/validar_diseno.py`, V4). Con demanda
-log-normal y `p/h = 9`:
+🔒 **Comprobado numéricamente** (`scripts/validar_diseno.py`, V4). En el ejemplo
+abstracto de un periodo, con demanda log-normal y `p/h_ciclo = 9`:
 
 | Política | Coste esperado | Probabilidad sin ruptura |
 |---|---|---|
@@ -98,6 +99,10 @@ p (coste de no poder atender 1 € de demanda)
   × factor de pérdida de cliente (> 1: no vuelve)
 ```
 
+Para un ciclo de `L` días se deriva `h_ciclo` del saldo esperado durante el
+ciclo; la aproximación simple es `h_diario × L`, declarando que ignora el perfil
+de consumo. Dividir `p` entre un coste diario mezclaría unidades.
+
 **Y luego se hace análisis de sensibilidad**: cómo cambia la política y el ahorro
 al variar `p/h` en un rango razonable. Presentar una curva en vez de un número
 único es lo correcto cuando un parámetro es incierto, y se nota.
@@ -116,18 +121,20 @@ al variar `p/h` en un rango razonable. Presentar una curva en vez de un número
 La demanda existe a varios niveles y las predicciones deben ser **coherentes**:
 
 ```
-Total España
- └── Aeropuerto
-      └── Oficina
-           └── Oficina × Divisa
+Divisa
+ └── Total España de esa divisa
+      └── Aeropuerto
+           └── Oficina
 ```
 
 Si predices cada nivel por separado, **no suman**. Eso es inaceptable para un
 usuario de negocio: destruye la confianza en el sistema al primer vistazo.
 
-**Solución: reconciliación jerárquica.** Se predice cada nivel y luego se
-reconcilia con un método que reparte los residuos de forma óptima — **MinT**
-(*minimum trace*) es el estándar. Implementado en `hierarchicalforecast` (Nixtla).
+**Solución para medias:** reconciliación jerárquica; **MinT** (*minimum trace*)
+es una referencia disponible en `hierarchicalforecast`. Los cuantiles no son aditivos:
+no se les aplica MinT directamente. Para distribuciones se generan
+trayectorias conjuntas, se reconcilia cada trayectoria y después se recalculan
+los cuantiles. El MVP puede omitir esa reconciliación probabilística.
 
 **Beneficio adicional:** los niveles altos son menos ruidosos, así que la
 reconciliación **mejora** las predicciones de los niveles bajos, además de
@@ -175,9 +182,9 @@ es la mezcla.
 | **Rezagos** | `t-1`, `t-7`, `t-14`, `t-28`, `t-364` | `t-364` preserva el día de la semana respecto al año anterior. **Usa 364, no 365** |
 | **Ventanas móviles** | Media, mediana y desviación a 7/28/91 días; misma media pero **solo del mismo día de la semana** | |
 | **Tipo de cambio** | Nivel, variación a 7/30 d, volatilidad a 30 d | Hipótesis a contrastar |
-| **Tráfico aéreo** | Pasajeros del aeropuerto (**AENA**) | ⚠️ Mensual: desfasar e interpolar a día |
+| **Tráfico aéreo** | Pasajeros **totales** del aeropuerto (**AENA**) | Proxy mensual, no tráfico internacional; desfasar sin fingir dato diario |
 | **Turismo receptor** | FRONTUR/EGATUR | Predictor de `COMPRA_DIVISA`, no de salida de stock |
-| **Viajes emisores** | ETR/FAMILITUR por destino | Predictor de `VENTA_DIVISA`; usar mensual cuando el cruce oficial lo permita, sin fingir más detalle |
+| **Viajes emisores** | Total extranjero mensual ETR 12497 + mezcla anual Eurostat | Predictor estimado de `VENTA_DIVISA`; conservar ambos granos y fecha disponible |
 | **Capacidad aérea** | Asientos programados | 🟠 Solo si se consigue en formato tabular; los informes de Dataestur son PDF |
 | **Meteorología** | Temperatura, precipitación (Dataestur) | Efecto de segundo orden |
 | **Estáticas** | `tipo_trafico` de la oficina, `es_exotica` de la divisa, región | Permiten un modelo global |
@@ -255,7 +262,7 @@ calcular rezagos.
 
 | Métrica | Qué mide | Por qué |
 |---|---|---|
-| **MASE** | Error relativo al naive | Escala-independiente, **funciona con ceros** |
+| **MASE** | Error relativo al naive | Admite ceros, pero es indefinido si el denominador naive es cero |
 | **Pinball loss** (por cuantil) | Calidad de cada cuantil | La métrica correcta para regresión cuantílica |
 | **Cobertura empírica del cuantil** | % de reales por debajo del p90 predicho | Debe salir ≈ 90 %. Calibración estadística, no fill rate |
 | **Fill rate** | Demanda satisfecha / demanda total | Métrica de servicio operativo |
@@ -267,8 +274,11 @@ calcular rezagos.
 > las sobrepredicciones. Usar MAPE con demanda intermitente es un error de
 > principiante que un entrevistador detecta al instante.
 
-**La cobertura empírica es el chequeo más importante y el más olvidado.** Si tu
-p90 solo cubre el 72 % de los casos reales, tu modelo está **mal calibrado** y la
+**La cobertura empírica es el chequeo más importante y el más olvidado.** En
+demanda discreta/intermitente puede no existir cobertura exacta del 90 %: se
+reporta el intervalo alcanzable o PIT aleatorizado, no se bloquea por una
+igualdad matemáticamente imposible. Si tu p90 solo cubre el 72 % de los casos
+alcanzables, el modelo está **mal calibrado** y la
 política de inventario que construyas encima fallará sistemáticamente —
 independientemente de lo bueno que sea el MASE.
 
@@ -278,7 +288,9 @@ Sobre el periodo de test, **simula la operativa en orden temporal**. Este bucle
 es deliberadamente más rico que el baseline newsvendor:
 
 ```python
+ultima_hora = inicio
 for evento in eventos_ordenados:
+    coste += coste_custodia_por_tiempo(stock, evento.hora - ultima_hora)
     if evento.tipo == "REPOSICION":
         stock += evento.unidades
     elif evento.tipo == "COMPRA_DIVISA":
@@ -288,7 +300,8 @@ for evento in eventos_ordenados:
         stock -= atendida
         no_atendida = evento.unidades - atendida
         coste += p * no_atendida
-    coste += coste_custodia(evento, stock)
+    ultima_hora = evento.hora
+coste += coste_custodia_por_tiempo(stock, fin - ultima_hora)
 ```
 
 La reposición se decide con información disponible en ese instante y llega tras
@@ -325,6 +338,9 @@ gráfico es el que va en la portada del README.
 | **LightGBM cuantílico** | Caballo de batalla (`objective='quantile'`, `alpha=q`) | `lightgbm` |
 | ETS / AutoARIMA | Comparación en series suaves y agregadas | `statsforecast` |
 | **MinT** | Reconciliación jerárquica | `hierarchicalforecast` |
+
+MinT se usa para medias. No se aplica por separado a p50/p90; para conservar una
+distribución coherente hacen falta trayectorias o muestras conjuntas.
 
 > **Prophet no es prioritario aquí.** Puede incluirse como comparación si hay una
 > hipótesis concreta, pero no sustituye baselines estacionales ni métodos para

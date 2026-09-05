@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-**Actualizado:** 27 de agosto de 2026
+**Actualizado:** 5 de septiembre de 2026
 
 **Fase:** Fase 1. Normalizador, guardián semántico con dos modos y E/S atómica
 ejecutables. Sin red y sin bronze todavía.
@@ -17,7 +17,7 @@ implementada.
 | Visión, conceptos, arquitectura y fuentes | ✅ Documentado | `docs/00`–`04` |
 | Contratos de datos, simulador y operaciones | ✅ Especificado | `docs/05`, `06`, `16` |
 | Power BI, forecasting, AML y RAG | ✅ Diseñado; ❌ no implementado | `docs/07`–`10` |
-| Roadmap, runbook, convenciones y verificación | ✅ Documentado | `docs/11`–`15`, `docs/17` |
+| Roadmap, runbook, convenciones, verificación y limpieza | ✅ Documentado | `docs/11`–`17`, `docs/20` |
 | Itinerario profesional y arnés de IA | ✅ Documentado | `docs/18`–`19` |
 | Prueba de concepto del diseño | ✅ Existe, y usa la primitiva de producción | `scripts/validar_diseno.py` importa `fx.io` |
 | Validador de documentación | ✅ Existe, con puertas doc ↔ código | `scripts/validar_documentacion.py` |
@@ -28,7 +28,7 @@ implementada.
 | Power BI/PBIP | ❌ No existe todavía | Fase 4 |
 | Configuración y entorno bloqueado | ✅ Mínimo | `pyproject.toml`, `uv.lock`, `.python-version`, `config/fx_sources.yml` |
 | CI | ✅ GitHub Actions | Mismas puertas locales, lock congelado y control de artefactos |
-| Repositorio | ✅ Público y sincronizado | `ErDeivih/airport-fx-data-platform`, rama `main` |
+| Repositorio | ✅ Público; revisión en rama | `ErDeivih/airport-fx-data-platform`, `feat/cerrar-auditoria-op01`; pendiente de revisión/merge a `main` |
 
 ## 2. Qué cubren de verdad los 65 tests
 
@@ -57,8 +57,9 @@ declarada en `tests/fixtures/frankfurter/README.md`.
 - Inventario bidireccional: `COMPRA_DIVISA` aumenta stock extranjero y se ancla
   en FRONTUR/EGATUR; `VENTA_DIVISA` lo reduce y se ancla en ETR/FAMILITUR. Los
   flujos se modelan por separado y solo después se reconcilia el saldo.
-- Reconstrucción país × CCAA mediante IPF y reparto CCAA × aeropuerto mediante
-  una aproximación explícita basada en AENA.
+- Reconstrucción mensual país × CCAA mediante IPF: marginales mensuales de
+  FRONTUR, semilla anual y agrupada de EGATUR 24746 y reparto CCAA × aeropuerto
+  mediante el tráfico **total** de AENA como proxy explícito.
 - Power BI en Import sobre gold; PBIP se usa si la versión instalada lo soporta
   y se conserva una vía de recuperación mientras siga en vista previa.
 - El forecast optimiza una decisión y se evalúa en euros; el cuantil final no se
@@ -70,25 +71,30 @@ declarada en `tests/fixtures/frankfurter/README.md`.
 - **Una partición es un solo fichero** (ADR-012), que es lo que permite publicar
   con un renombrado y prescindir de un formato de tabla.
 - **Todos los modelos dbt son `table`** (ADR-013), con un incremental de ejercicio.
+- **Raw y bronze están separados** (ADR-016): raw conserva bytes inmutables;
+  bronze es tabular, tipado y fuente-fiel, con *vintages* para fuentes revisables.
 - El MVP son los ciclos 0.5–4 del roadmap, ~30 semanas. Antes decía 12–16 y no
   era cierto.
 
 ## 4. Supuestos que deben permanecer visibles
 
-1. El gasto CCAA × país aproxima la estructura de turistas CCAA × país.
+1. La estructura **anual y agrupada** de gasto CCAA × país de EGATUR 24746
+   aproxima la estructura mensual de turistas CCAA × país; no se presenta como
+   una observación mensual ni como cobertura de todos los países y CCAA.
 2. El destino principal aproxima el territorio de entrada.
-3. El tráfico internacional de AENA aproxima el reparto entre aeropuertos; sus
-   pasajeros no equivalen a turistas y pueden incluir salidas, conexiones y
-   tráfico doméstico según la tabla usada.
+3. El informe mensual abierto de AENA aporta tráfico **total** (embarques y
+   desembarques), no tráfico internacional. Se usa como proxy de actividad tras
+   excluir totales y aeropuertos no españoles; pasajeros no equivale a turistas.
 4. La propensión a cambiar efectivo y su evolución temporal son simuladas.
 5. Los importes y perfiles temporales siguen distribuciones parametrizadas.
 6. El cociente entre coste de ruptura y mantenimiento es incierto y requiere
    sensibilidad; `p/h = 9` es un escenario, no un hecho.
 7. FRONTUR, EGATUR y ETR/FAMILITUR miden turismo o gasto, no operaciones reales
    de cambio; las propensiones que conectan ambos dominios son supuestos.
-8. ETR ofrece varias periodicidades: se usa el grano oficial más fino del cruce
-   elegido. Solo si hace falta desagregar se marca como estimado, se conserva el
-   agregado y se traza el reparto a aeropuertos.
+8. ETR 12497 aporta el total mensual de viajes/gasto por tipo de destino
+   (incluido extranjero), pero no el país extranjero. La mezcla de destino se
+   toma de Eurostat `tour_dem_ttw` a su periodicidad anual. Todo reparto mensual
+   por país, divisa o aeropuerto es estimado y se reconcilia al agregado real.
 9. **La dispersión diaria de la demanda la fija el simulador**, no ninguna fuente
    pública: no existe ninguna que la observe. El ahorro de la política de
    inventario depende directamente de ella, así que se publica como función de esa
@@ -106,12 +112,15 @@ El contrato ya está cerrado y sin ambigüedad. Queda construir:
 - conectar la escritura Parquet con la primitiva atómica ya probada;
 - añadir el esquema Pandera `TiposCambioBronze` y sus dependencias;
 - volver a capturar las fixtures con su URL y su hash;
-- obtener un XLS real de AENA y verificar su estructura;
-- descubrir y congelar los ids, variables y unidades reales de FRONTUR y EGATUR;
-- confirmar si las 9 divisas aprobadas son el catálogo final del MVP;
+- convertir la estructura ya perfilada de un XLS real de AENA en fixture y
+  contrato ejecutable del parser;
+- descubrir y congelar los ids, variables y unidades que aún faltan de FRONTUR;
+- perfilar las tablas 24746 (EGATUR), 12497 (ETR) y `tour_dem_ttw` antes de sus
+  ingestas; sus ids, granularidades y papeles ya están fijados;
+- confirmar si las 8 divisas aprobadas son el catálogo final del MVP;
 - verificar los códigos autonómicos de `holidays` contra fuente oficial;
-- perfilar el calendario de EGP/CBE antes de subir su uso por encima de
-  `INFORMATIONAL_REFERENCE`.
+- perfilar calendario, cobertura y revisiones de EGP/CBE antes de aprobarlo;
+  EGP, AED y PEN permanecen `pendiente_verificar` y no se ingieren.
 
 ETR/FAMILITUR y Dataestur salen del camino crítico del MVP; OpenSky, Ollama,
 DeepSeek, AWS y el dataset AML tampoco lo bloquean.

@@ -1,7 +1,8 @@
 # 04 — Fuentes de datos
 
 > 🔒 Las fuentes críticas se verificaron en llamadas y páginas oficiales los
-> días indicados en cada sección (19 y 24 de agosto de 2026). Eso es una
+> días indicados en cada sección (19 y 24 de agosto, y 5 de septiembre de
+> 2026). Eso es una
 > instantánea, no una garantía futura. Si algo cambia, actualiza evidencia,
 > contrato y código en el mismo cambio.
 >
@@ -17,9 +18,10 @@
 |---|---|---|---|---|---|
 | **Frankfurter v2** | Acceso uniforme a tipos institucionales; ECB o proveedor único aprobado por divisa | Divisa × fecha observada × proveedor | Según proveedor | No | ✅ Núcleo |
 | **INE Tempus3 · FRONTUR** | Turistas por país de residencia · por CCAA de destino · por vía de acceso | País × mes **o** CCAA × mes | Mensual | No | ✅ Núcleo |
-| **INE Tempus3 · EGATUR** | **Gasto por CCAA × país de residencia (tabla conjunta)** | CCAA × país × mes | Mensual | No | ✅ Núcleo |
-| **INE · ETR/FAMILITUR** | Viajes de residentes en España al extranjero y gasto | Depende de la tabla y cruce | Estimaciones mensuales, trimestrales y anuales | No | ✅ Núcleo para VENTA_DIVISA; tablas por descubrir |
-| **AENA · informes mensuales** | Pasajeros por aeropuerto | Aeropuerto × mes | Mensual | No | ✅ Núcleo (XLS) |
+| **INE Tempus3 · EGATUR 24746** | Estructura de gasto por CCAA × grupo de país | CCAA agrupada × grupo de país × año | **Anual** | No | ✅ Semilla lenta del IPF; no es mensual ni exhaustiva |
+| **INE · ETR/FAMILITUR 12497** | Total de viajes/gasto de residentes por tipo de destino, incluido extranjero | Tipo de destino × mes | Mensual | No | ✅ Ancla agregada de VENTA_DIVISA |
+| **Eurostat `tour_dem_ttw`** | Mezcla de viajes emisores por país/región de destino | País/región × año | Anual | No | ✅ Estructura de destino; reparto mensual estimado |
+| **AENA · informes mensuales abiertos** | Pasajeros totales (embarque o desembarque) por aeropuerto de la red | Aeropuerto de red × mes | Mensual | No | ✅ Proxy territorial; exige filtro España y exclusión de totales |
 | **Calendario de festivos** | Festivos ES por CCAA + países emisores | Día | Anual | No | ✅ Núcleo |
 | **Eurostat `avia_paoc`** | Pasajeros por país y tipo de vuelo | País × mes | Mensual | No | ✅ Verificado |
 | **Eurostat `avia_par_es`** | Pasajeros por par de aeropuertos | Par × mes | Mensual | No | 🟠 Solo *bulk* |
@@ -43,12 +45,13 @@ Lo que **sí** existe, cada uno por separado:
 | Turistas por **país de residencia** | FRONTUR (tabla 10822) | País × mes, **nacional** |
 | Turistas por **CCAA de destino principal** | FRONTUR | CCAA × mes |
 | Turistas por **vía de acceso** | FRONTUR | Vía (aéreo/carretera/puerto/tren) × mes, agregado |
-| **Gasto por CCAA × país** ← *conjunta* | **EGATUR (tabla 24746)** | CCAA × país × mes |
-| Pasajeros por **aeropuerto** | AENA | Aeropuerto × mes, **sin país** |
+| **Gasto por CCAA × grupos de país** ← *conjunta parcial* | **EGATUR 24746** | CCAA agrupada × grupo de país × **año** |
+| Pasajeros **totales** por aeropuerto de la red | AENA | Aeropuerto × mes, sin país ni separación internacional |
 
-Es decir: tenemos las **marginales** (país×mes y CCAA×mes) y **una tabla
-conjunta parcial** (gasto por CCAA×país), pero no la conjunta de turistas
-país × aeropuerto.
+Es decir: tenemos marginales mensuales, pero la única conjunta territorial es
+**anual y agrupada**. No existe la conjunta mensual de turistas país ×
+aeropuerto. Pasar la estructura anual de EGATUR al mes y repartirla con AENA es
+una estimación explícita, no una granularidad observada.
 
 > 💡 **Esto no es un problema: es la parte más interesante del proyecto.**
 > Reconstruir una distribución conjunta a partir de sus marginales es un problema
@@ -57,25 +60,28 @@ país × aeropuerto.
 > demografía, en microsimulación censal y en modelos de transporte.
 >
 > El procedimiento en este proyecto:
-> 1. Se parte de la conjunta **CCAA × país** que sí publica EGATUR (tabla 24746)
->    como estructura inicial (*seed*).
+> 1. Se parte de la conjunta **anual CCAA agrupada × grupo de país** de EGATUR
+>    24746 como estructura inicial (*seed*). Para países o CCAA fuera de sus
+>    grupos se necesita una regla de expansión documentada o una semilla neutra.
 > 2. Se ajusta iterativamente hasta que las marginales cuadren con las de
 >    FRONTUR dentro de una tolerancia explícita y registrada.
-> 3. Se reparte cada CCAA entre sus aeropuertos según la cuota de pasajeros de
->    **AENA**, ponderada por la vía aérea de FRONTUR.
+> 3. Se reparte cada CCAA entre sus aeropuertos según la cuota de pasajeros
+>    **totales** de AENA, después de filtrar solo aeropuertos españoles. Es un
+>    proxy de actividad, no una medida de llegadas internacionales.
 >
 > Está desarrollado en [`06-simulador.md §3.0`](06-simulador.md#30-etapa-0--reconstrucción-de-la-conjunta-país--aeropuerto-ipf).
 
 > 🎯 **Entrevista**
 > «La conjunta que necesitaba no existe publicada, así que la reconstruí con IPF
-> anclando en las marginales oficiales y usando la tabla de gasto por CCAA y país
-> como semilla. Las marginales cuadran por construcción; lo que se estima es la
-> estructura interna, y eso queda declarado como supuesto.»
+> anclando en marginales mensuales y usando una tabla anual agrupada de gasto
+> como semilla. Las marginales cuadran por construcción; la expansión de grupos,
+> la estabilidad intranual y el reparto aeroportuario son supuestos medidos.»
 
 **El supuesto que hay que declarar en el README:** que el reparto de turistas de
 un país entre los aeropuertos de una CCAA es proporcional al peso de cada
-aeropuerto en el tráfico internacional total de esa CCAA. Es razonable y es
-falso en los márgenes (hay aeropuertos con rutas muy concentradas en un país).
+aeropuerto en el tráfico **total** de esa CCAA. Es una aproximación débil:
+mezcla tráfico doméstico, salidas, llegadas y conexiones, y hay aeropuertos con
+rutas muy concentradas en un país.
 **Declararlo vale más que esconderlo.**
 
 Este bloque reconstruye únicamente turismo **receptor** y, por tanto,
@@ -135,7 +141,8 @@ GET https://api.frankfurter.dev/v2/rates?date=2026-08-14&base=EUR&quotes=GBP,MAD
 > 1. `providers=ECB` para toda divisa cubierta por ECB;
 > 2. un **proveedor único aprobado y versionado** para cada exótica, preferiblemente
 >    su autoridad monetaria y tras revisar `rate_type`, calendario y cobertura;
-> 3. `BLENDED_FALLBACK` solo si no existe una fuente única adecuada, con
+> 3. `BLENDED` solo si no existe una fuente única adecuada, con uso
+>    `VALUATION_ONLY`,
 >    aprobación explícita y prohibido para volatilidad o comparación de margen.
 >
 > Ejemplo verificado: ECB devuelve GBP y THB, pero no MAD; para MAD Frankfurter
@@ -186,7 +193,7 @@ pies del pipeline sin dejar rastro—, sino que se guarda como snapshot versiona
 | | |
 |---|---|
 | Ruta | `config/frankfurter_providers.json` |
-| Contenido | respuesta cruda de `/v2/providers`, más `_fetched_at` y `_source_url` |
+| Contenido | objeto estable `{fetched_at, source_url, source_hash, providers}`; `providers` conserva la respuesta completa validada |
 | Se versiona | sí, en Git: es parte del contrato, no un dato |
 | Se refresca | a mano, y el cambio se revisa como cualquier otro cambio de contrato |
 | Falla si | un proveedor aprobado desaparece del snapshot, o su `rate_type` cambia |
@@ -194,6 +201,12 @@ pies del pipeline sin dejar rastro—, sino que se guarda como snapshot versiona
 Un cambio de `rate_type` en el origen es un cambio de magnitud económica. Que
 obligue a un commit revisable, y no a un `if` silencioso, es la única forma de
 enterarse.
+
+La respuesta HTTP exacta se conserva además en
+`data/raw/frankfurter/providers/ingested_at=.../<sha256>.json`. El fichero de
+`config/` es el contrato curado y revisable; `raw` permite reproducir cómo se
+obtuvo. Mezclar ambas responsabilidades haría que un refresco automático
+cambiara la política sin revisión humana.
 
 ### Dos modos de petición, dos formas de validar
 
@@ -337,13 +350,8 @@ divisas:
     antiguedad_maxima_dias_habiles: 4
     fin_de_semana: [5, 6]
   EGP:
-    estado: aprobada
-    proveedor: CBE              # Banco Central de Egipto; `official rate`
-    rate_type: official rate
-    reference_family: cbe_official
-    usos_permitidos: [INFORMATIONAL_REFERENCE]
-    antiguedad_maxima_dias_habiles: 4
-    fin_de_semana: [4, 5]       # viernes y sábado: la semana egipcia no es la europea
+    estado: pendiente_verificar
+    nota: "CBE identificado; faltan calendario, cobertura y revisiones."
   AED:
     estado: pendiente_verificar
     nota: "Elegir proveedor y entender rate_type antes de aprobar."
@@ -363,13 +371,12 @@ divisas:
 > han perdido**. Los festivos del proveedor todavía no están modelados: por eso los
 > límites llevan margen, y la limitación está declarada aquí y en el código.
 
-**EGP / CBE — verificación pendiente.** La divisa está aprobada en el catálogo con
-`official rate`, pero su calendario de publicación y su histórico **no se han
-perfilado** (el calendario egipcio incluye festivos móviles). Hasta entonces su
-uso queda en `INFORMATIONAL_REFERENCE`: no alimenta riesgo ni comparación de
-margen.
+**EGP / CBE — verificación pendiente.** CBE y `official rate` están
+identificados, pero calendario, cobertura y revisiones **no se han perfilado**.
+Por eso EGP está `pendiente_verificar` y no entra en ninguna ingesta. Aprobarlo
+requiere evidencia y una nueva versión de política.
 
-Para cada entrada se valida que el proveedor existe, cubre el par, su observación
+Para cada entrada aprobada se valida que el proveedor existe, cubre el par, su observación
 no supera la antigüedad permitida y su `rate_type` coincide con el aprobado. Un
 cambio de proveedor requiere modificar configuración, ADR y análisis de
 solapamiento; no es un fallback automático. En días sin publicación, la tabla
@@ -394,8 +401,8 @@ class TiposCambioBronze(pa.DataFrameModel):
     fecha_efectiva: Series[str]    # fecha de observación devuelta
     base:  Series[str]   = pa.Field(isin=["EUR"])
     quote: Series[str]   = pa.Field(str_length={"min_value": 3, "max_value": 3})
-    # Dinero y tipos: DECIMAL serializado como texto, NUNCA float. El
-    # normalizador emite str(Decimal) por eso mismo; ver docs/05 §0.
+    # En el límite JSON se representa como texto decimal y se valida sin float.
+    # Antes de Parquet se convierte a decimal128(18, 10); ver docs/05 §0.
     rate:  Series[str]
     provider_key: Series[str]  # ECB, BAM...; política explícita, no inferida
     fecha_proveedor: Series[str]  # igual a fecha_efectiva
@@ -419,6 +426,10 @@ hará pasar una ausencia de `providers` por una respuesta válida de OP-01.
 
 **Partición:**
 `bronze/tipos_cambio/provider={key}/fecha_efectiva=YYYY-MM-DD/`
+
+La petición de rango conserva `request_from`, `request_to`, URL y hash en el
+manifiesto de ingesta. `fecha_solicitada` es la fecha de ejecución (*as of*), no
+se inventa una fecha solicitada distinta para cada observación del rango.
 
 **Backfill:** peticiones por proveedor y rango; el número se mide contra los
 límites reales de la API antes de fijarlo, no se promete “~8” ignorando que hay
@@ -474,12 +485,16 @@ https://servicios.ine.es/wstempus/js/ES/DATOS_SERIE/IPC251856?date=20230101:2023
 |---|---|---|---|
 | **10822** | FRONTUR | Turistas según **país de residencia** (mensual, nacional) | Marginal de país (IPF) |
 | **13864** | FRONTUR | Turistas según **motivo principal del viaje** | Segmentación |
-| **24746** | EGATUR | **Gasto de los turistas internacionales según CCAA de destino principal y país de residencia** | **Semilla del IPF** ⭐ |
+| **24746** | EGATUR | Gasto según CCAA de destino principal y grupo de país de residencia, **anual** | Semilla estructural lenta del IPF ⭐ |
 
-La tabla **24746 es la pieza clave** del proyecto: es la única publicada que
-cruza **CCAA × país de residencia**. Sin ella, el reparto por aeropuerto sería
-puro reparto proporcional; con ella, la estructura territorial de cada
-nacionalidad viene de un dato oficial.
+La tabla **24746 es útil, pero no tiene el grano que se le atribuía**. Verificado
+el 05-09-2026 en la ficha oficial: es anual (2016–2025 en la revisión) y publica
+grupos de residencia y CCAA agregadas, no 25 países × 17 CCAA × mes. Se usa como
+**prior estructural anual**. Para llevarla a cada mes se asume estabilidad
+intraanual y se ajusta a las marginales mensuales de FRONTUR. Ese reparto es
+estimado y se somete a sensibilidad; nunca se etiqueta como EGATUR observado.
+
+Fuente primaria: [tabla 24746 del INE](https://www.ine.es/jaxiT3/Tabla.htm?t=24746).
 
 Las tablas restantes (turistas por CCAA de destino, por vía de acceso) se
 localizan con:
@@ -548,12 +563,20 @@ https://servicios.ine.es/wstempus/js/ES/TABLAS_OPERACION/EGATUR?det=2&tip=A
 > revisión: una ventana de 12 meses se los perdería. Uso 18 meses más una recarga
 > anual programada en marzo.»
 
-> ⚠️ **6. `tip=A` cambia la forma de la respuesta.** Sin `tip=A` los periodos
+> ⚠️ **6. HTTP 200 no significa dato válido.** El 05-09-2026 el catálogo
+> `TABLAS_OPERACION` respondió 200 con cuerpo vacío en una comprobación. Cuerpo
+> vacío, JSON inválido o cero tablas cuando se esperaba catálogo son fallos; no
+> se convierten en una carga vacía correcta.
+>
+> ⚠️ **7. `tip=A` cambia la forma de la respuesta.** Sin `tip=A` los periodos
 > vienen como ids internos de Tempus3; con `tip=A` vienen legibles. **Fija el
 > valor de `tip` en el código y no lo cambies** — un cambio de `tip` rompe el
 > parser en silencio.
 
-**Partición:** `bronze/frontur/tabla={id}/anio_mes=YYYY-MM/`
+**Partición:**
+`bronze/frontur/tabla={id}/anio_mes=YYYY-MM/snapshot_date=YYYY-MM-DD/`.
+La revisión no pisa el *vintage* anterior; silver puede responder «qué sabíamos
+en esa fecha».
 
 ---
 
@@ -566,37 +589,44 @@ Encuesta de Turismo de Residentes (ETR/FAMILITUR) del INE cubre viajes de la
 población residente dentro de España y al extranjero, con destino, transporte y
 gasto desde 2015.
 
-**Lo verificado el 24-08-2026:** el INE define la operación como una encuesta
-continua que proporciona estimaciones **mensuales, trimestrales y anuales**. El
-primer trimestre de 2026 se publicó el 29-06-2026. Existen resultados de destino
-principal, medio de transporte y gasto, pero no todos los cruces tienen por qué
-publicarse con la misma periodicidad. La distribución de gasto por país de
-destino aparece también en el catálogo del INE (por ejemplo, el recurso 58692),
-pero **los ids, cruces y periodicidad exactos se descubren y congelan en OP-02a
-antes de diseñar el parser**.
+**Contrato verificado el 05-09-2026:** la tabla **12497**, «Viajes,
+pernoctaciones, duración media y gasto por tipo de destino principal», es mensual
+y contiene el agregado `Extranjera`. Sirve para anclar el volumen total mensual
+de turismo emisor, pero **no separa países extranjeros**. La tabla 76188 aporta
+destinos a periodicidad anual, pero mantiene `Extranjero` agregado. Por tanto,
+ETR no se presenta como si ofreciera una matriz mensual país de destino.
+
+Para asignar divisa se usa la mezcla anual por país/región de destino de Eurostat
+`tour_dem_ttw`. El resultado mensual país/divisa se calcula combinando dos
+granos reales —total mensual ETR y estructura anual Eurostat— y se etiqueta
+`ESTIMADO`. Debe reconciliar exactamente al total mensual de ETR y conservar el
+año de la estructura aplicada.
 
 | Uso | Dato requerido | Limitación |
 |---|---|---|
-| Volumen VENTA_DIVISA | viajes al extranjero por destino | Usar mensual si ese cruce oficial lo ofrece; si no, conservar su periodicidad real |
-| Asignación de divisa | país de destino → divisa operativa | Viajes multidestino y uso de EUR/USD |
+| Volumen VENTA_DIVISA | ETR 12497, agregado `Extranjera` | Total mensual real; no contiene país |
+| Asignación de divisa | Eurostat `tour_dem_ttw` anual → país/región → divisa | Reparto estimado; viajes multidestino y destinos que usan EUR/USD |
 | Propensión a efectivo | gasto/partidas + parámetro simulado | Gasto turístico no equivale a efectivo cambiado |
-| Reparto a aeropuerto | salidas internacionales AENA | Sin cruce público destino × aeropuerto completo |
+| Reparto a aeropuerto | tráfico total AENA como proxy | No hay cruce público destino × aeropuerto; sensibilidad obligatoria |
 
-> ⚠️ **No desagregues si el INE ya publica el grano mensual necesario.** Cuando
-> un cruce solo exista trimestralmente, el trimestre fija el total; calendario y
-> perfiles distribuyen masa y el resultado se reconcilia de vuelta a ese periodo.
-> `fecha_publicacion` impide fuga temporal.
+> ⚠️ **No confundas “la operación tiene datos mensuales” con “este cruce es
+> mensual”.** La tabla 12497 fija el total mensual. Eurostat solo aporta la
+> estructura anual de destino. Calendario y perfiles distribuyen masa, y el
+> resultado se reconcilia de vuelta a ambos agregados. `fecha_publicacion`
+> impide fuga temporal.
 
-**Contrato mínimo pendiente de descubrimiento:** periodo, destino, medio de
-transporte, viajes, gasto, unidad, fecha de publicación, estado provisional y
-metadatos de tabla. Hasta comprobar las tablas no se prometen columnas más
-granulares.
+**Contrato mínimo a perfilar antes de implementar:** literales y códigos de
+tabla 12497, unidad, periodo, fecha de publicación, estado provisional y
+revisiones; dimensiones y cobertura real de `tour_dem_ttw`. Los ids y el grano
+están fijados, pero no se programa el parser hasta congelar una muestra real.
 
-Fuente primaria: [Encuesta de Turismo de Residentes del INE](https://www.ine.es/dyngs/INEbase/operacion.htm?c=Estadistica_C&cid=1254736176990&idp=1254735576863&menu=ultiDatos).
+Fuentes primarias: [Encuesta de Turismo de Residentes del INE](https://www.ine.es/dyngs/INEbase/operacion.htm?c=Estadistica_C&cid=1254736176990&idp=1254735576863&menu=ultiDatos),
+[tabla 12497](https://www.ine.es/jaxiT3/Tabla.htm?t=12497) y
+[metodología de turismo de Eurostat](https://ec.europa.eu/eurostat/web/tourism/methodology).
 
 ## 3. AENA — pasajeros por aeropuerto ⭐ (fuente principal de tráfico)
 
-**Esta es la fuente de tráfico aéreo del proyecto.** Verificado el 19-08-2026:
+**Esta es la fuente de tráfico aéreo del proyecto.** Verificado el 05-09-2026:
 el portal de estadísticas de AENA publica **informes mensuales y anuales por
 aeropuerto**, descargables en **PDF y XLS**, **sin registro ni login**. Hay serie
 histórica de informes mensuales y anuales.
@@ -607,9 +637,12 @@ https://www.aena.es/es/estadisticas/informes-mensuales.html
 https://www.aena.es/es/estadisticas/informes-anuales.html
 ```
 
-**Lo que aporta:** pasajeros por aeropuerto y mes, con desglose
-nacional/internacional y comparativa interanual. **Lo que no aporta:** el país de
-residencia del pasajero. Por eso hace falta el IPF de [§0](#0--el-hueco-de-granularidad--léelo-antes-que-nada).
+**Lo que aporta el informe mensual abierto:** tres bloques paralelos de
+pasajeros, operaciones y carga; hojas `Ranking mensual` y `Ranking acumulado`;
+pasajeros **totales que embarcan o desembarcan** y comparativa interanual. No
+aporta en ese fichero separación nacional/internacional ni país de residencia.
+Los informes detallados requieren registro. Por eso el XLS abierto solo puede
+usarse como proxy territorial del IPF.
 
 > ⚠️ **Corrección respecto a la versión anterior de este documento.** Se dijo que
 > AENA era «poco manejable» y que Dataestur era la vía práctica. **Es al revés**,
@@ -623,24 +656,30 @@ residencia del pasajero. Por eso hace falta el IPF de [§0](#0--el-hueco-de-gran
 Los informes son **un fichero XLS por mes**, no una API. El módulo
 `src/fx/ingest/aena.py`:
 
-1. Recorre el listado de informes mensuales.
-2. Descarga cada XLS que no tenga ya en bronze (control por hash).
-3. Guarda el fichero **tal cual** en `bronze/aena/anio_mes=YYYY-MM/`.
-4. El parseo a tabla ocurre en silver, validado con Pandera.
+1. Recorre el listado de informes mensuales y descarga el fichero.
+2. Guarda los bytes exactos por hash en `data/raw/aena/ingested_at=.../`.
+3. Selecciona solo `Ranking mensual`; nunca mezcla el acumulado.
+4. Extrae el bloque de pasajeros, elimina filas de totales y filtra la sección
+   de aeropuertos españoles: el libro también contiene Brasil y Reino Unido.
+5. Conserva `aeropuerto_literal` y lo casa con un diccionario versionado; ningún
+   nombre desconocido se acepta ni se descarta en silencio.
+6. Escribe bronze tipado con mes, aeropuerto, pasajeros totales, provisionalidad,
+   URL, hash y versión del parser. La limpieza posterior ocurre en silver.
 
 > ⚠️ **El parseo del XLS de AENA es trabajo real, no un `read_excel` y ya.** Los
-> informes institucionales llevan filas de título, cabeceras en dos niveles,
-> totales intercalados y notas al pie dentro del rango de datos. **Presupuesta
+> informe de julio de 2026 tiene filas de título, cabeceras en dos niveles, tres
+> bloques de métricas, totales intercalados y aeropuertos de tres países. **Presupuesta
 > medio día para esto en la semana 1** y no te frustres: es exactamente el tipo
 > de tarea que ocupa el tiempo real de un ingeniero de datos, y saber hacerlo
 > bien es parte de lo que se evalúa.
 
 ### Alternativa si el parseo se atasca
 
-**Eurostat `avia_paoc`** (✅ verificado, responde al instante) da pasajeros para
-España por tipo de vuelo y cobertura. No llega a aeropuerto, pero sirve como
-**control cruzado** de los totales nacionales: si tu suma de AENA se desvía de
-Eurostat, tienes un bug de parseo. Es una comprobación barata y muy efectiva.
+**Eurostat `avia_paoc`** da pasajeros para España por tipo de vuelo y cobertura.
+No llega a aeropuerto y su definición puede no coincidir exactamente con AENA:
+sirve como control de orden de magnitud y tendencia, **no** como igualdad exacta.
+La reconciliación interna fuerte es que la suma de los aeropuertos españoles
+iguale la fila oficial `Total Aeropuertos Españoles` del propio XLS.
 
 ---
 

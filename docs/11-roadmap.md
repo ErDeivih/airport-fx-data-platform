@@ -111,7 +111,7 @@ ancla oficial. Declarar lo que queda fuera es parte del método, no una excusa.
 |---|---|---|
 | 1 | Backfill 2019→hoy con el endpoint de rango y `modo=BACKFILL` | ~2.500 días particionados |
 | 2 | `src/fx/ingest/ine.py` con **paginación** y ventana móvil de 18 meses | FRONTUR completo en bronze |
-| 3 | **Parser del XLS de AENA** (8–14 h; `15-preparacion.md` le da probabilidad alta de complicarse) | Pasajeros por aeropuerto en bronze |
+| 3 | **Parser del XLSX de AENA** (8–14 h; ranking mensual, bloque pasajeros, red española y totales) | Pasajeros totales por aeropuerto en bronze, reconciliados con el total español |
 | 4 | Calendario de festivos (ES por CCAA + países emisores) | Semillas + `holidays` |
 | 5 | Assets de Dagster con particiones, `schedules`, `sensors`, reintentos y alertas | Pipeline operado, no solo definido |
 | 6 | **OP-12 · Observabilidad**: filas, fecha máxima, % nulos y cobertura escritos a una tabla en cada ejecución | La página de calidad saldrá de datos, no de texto |
@@ -132,9 +132,10 @@ ancla oficial. Declarar lo que queda fuera es parte del método, no una excusa.
 > ⚠️ **Las dos trampas de este ciclo.**
 > **(a) La paginación del INE**: 500 resultados por página, sin aviso. Comprueba
 > el número de filas contra lo que muestra la web del INE para ese periodo.
-> **(b) El XLS de AENA**: filas de título, cabeceras en dos niveles, totales
-> intercalados. Control cruzado: la suma nacional debe parecerse a Eurostat
-> `avia_paoc`.
+> **(b) El XLSX de AENA**: filas de título, tres bloques, totales intercalados y
+> redes española, brasileña y británica. Control fuerte: la suma filtrada debe
+> igualar `Total Aeropuertos Españoles`; Eurostat `avia_paoc` solo contrasta
+> orden de magnitud porque las definiciones pueden diferir.
 
 > 💡 **El IPF se prototipa aquí, no cuando toca.** `scripts/validar_diseno.py` ya
 > lo ejecuta contra marginales sintéticas. Llegar al Ciclo 2 con el algoritmo
@@ -150,7 +151,7 @@ ancla oficial. Declarar lo que queda fuera es parte del método, no una excusa.
 | Paso | Tarea |
 |---|---|
 | 1 | Un modelo silver por fuente, con tests de unicidad, nulos y dominio |
-| 2 | Ingesta de EGATUR (semilla del IPF), id verificado y ventana de 18 meses |
+| 2 | Ingesta de EGATUR 24746 anual, grupos conservados y *vintages* por snapshot |
 | 3 | Diccionario de países → ISO2, con **test de cobertura al 100 %** |
 | 4 | `dim_fecha` completa (2018–2027), con `es_periodo_anomalo` para 2020–2021 |
 | 5 | Tablas puente `br_festivo_ccaa` y `br_festivo_pais` |

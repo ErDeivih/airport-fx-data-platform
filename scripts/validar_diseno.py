@@ -312,8 +312,9 @@ def ajustar_ipf(
 rng = np.random.default_rng(20260819)
 N_PAISES, N_CCAA = 25, 17
 
-# Semilla: estructura de gasto por CCAA×país (lo que da EGATUR 24746).
-# Se genera con estructura, NO uniforme: cada país tiene sus CCAA preferidas.
+# Semilla sintética 25×17 para estresar el algoritmo; NO representa el grano
+# real de EGATUR 24746, que es anual y agrupa países/CCAA.
+# Se genera con estructura, no uniforme: cada país tiene sus CCAA preferidas.
 semilla = rng.lognormal(mean=0.0, sigma=1.4, size=(N_PAISES, N_CCAA))
 
 # Marginales de FRONTUR, escaladas al mismo total (turistas/mes)
@@ -372,13 +373,13 @@ check("con smoothing la celda sí recibe masa", M3[3, 5] > 0, f"{M3[3, 5]:,.1f} 
 
 print("\n═══ V4 · Newsvendor: cuantil vs media ═══")
 
-h, p = 1.0, 9.0  # mantener vs romper stock
-ratio_critico = p / (p + h)  # = 0,90
+h_ciclo, p = 1.0, 9.0  # ambos costes están normalizados al mismo ciclo
+ratio_critico = p / (p + h_ciclo)  # = 0,90
 demanda = rng.lognormal(mean=7.0, sigma=0.6, size=200_000)
 
 
 def coste(q: float) -> float:
-    return float((h * np.maximum(q - demanda, 0) + p * np.maximum(demanda - q, 0)).mean())
+    return float((h_ciclo * np.maximum(q - demanda, 0) + p * np.maximum(demanda - q, 0)).mean())
 
 
 q_media = demanda.mean()
@@ -386,7 +387,7 @@ q_cuantil = float(np.quantile(demanda, ratio_critico))
 rejilla = np.quantile(demanda, np.linspace(0.50, 0.995, 200))
 q_optimo = float(rejilla[np.argmin([coste(q) for q in rejilla])])
 
-check("el ratio crítico p/(p+h) es 0,90", abs(ratio_critico - 0.9) < 1e-9)
+check("el ratio crítico p/(p+h_ciclo) es 0,90", abs(ratio_critico - 0.9) < 1e-9)
 ahorro_pct = 100 * (1 - coste(q_cuantil) / coste(q_media))
 check(
     "el cuantil q90 cuesta menos que la media",
@@ -436,23 +437,29 @@ check(
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# V6 · Reproducibilidad: semilla derivada de la fecha
+# V6 · Reproducibilidad: ruido autocorrelado con semilla derivada del mes
 # ══════════════════════════════════════════════════════════════════════════
 print("\n═══ V6 · Reproducibilidad e idempotencia de la aleatoriedad ═══")
 
 
-def generar(fecha: date, base: int = 20260819) -> np.ndarray:
-    """Semilla LOCAL derivada de la fecha: cada día es independiente."""
-    return np.random.default_rng(base + int(fecha.strftime("%Y%m%d"))).normal(size=1000)
+def generar_mes(anio_mes: str, base: int = 20260819) -> np.ndarray:
+    """Genera un AR(1) mensual reproducible sin depender del estado global."""
+    rng_mes = np.random.default_rng(base + int(anio_mes.replace("-", "")))
+    innovaciones = rng_mes.normal(size=31)
+    salida = np.empty(31)
+    salida[0] = innovaciones[0]
+    for indice in range(1, len(salida)):
+        salida[indice] = 0.65 * salida[indice - 1] + innovaciones[indice]
+    return salida
 
 
-a1, a2 = generar(date(2026, 3, 15)), generar(date(2026, 3, 15))
-b = generar(date(2026, 3, 16))
-check("misma fecha → mismo output", bool(np.array_equal(a1, a2)))
-check("fechas distintas → outputs distintos", not bool(np.array_equal(a1, b)))
+a1, a2 = generar_mes("2026-03"), generar_mes("2026-03")
+b = generar_mes("2026-04")
+check("mismo mes → mismo output", bool(np.array_equal(a1, a2)))
+check("meses distintos → outputs distintos", not bool(np.array_equal(a1, b)))
 check(
-    "regenerar un día NO altera los demás",
-    bool(np.array_equal(generar(date(2026, 3, 16)), b)),
+    "regenerar un mes NO altera los demás",
+    bool(np.array_equal(generar_mes("2026-04"), b)),
     "con np.random.seed() global esto fallaría",
 )
 

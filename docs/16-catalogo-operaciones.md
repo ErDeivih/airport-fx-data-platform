@@ -59,7 +59,7 @@ Cada operación tiene la misma ficha:
 | | |
 |---|---|
 | **Entrada** | Fecha (modo `INGESTA_DIARIA`) o rango (modo `BACKFILL`) + `config/fx_sources.yml` + `config/frankfurter_providers.json` |
-| **Salida** | `bronze/tipos_cambio/provider=<key>/fecha_efectiva=YYYY-MM-DD/data.parquet` |
+| **Salida** | Raw JSON por hash + `bronze/tipos_cambio/provider=<key>/fecha_efectiva=YYYY-MM-DD/data.parquet` |
 | **Garantiza** | Una fila por observación efectiva del proveedor aprobado; fecha solicitada, fecha efectiva, atribución, tipo de tasa y versión de política presentes |
 | **Idempotente** | ✅ overwrite de partición con rename atómico |
 | **Depende de** | Nada |
@@ -100,8 +100,9 @@ el **destino analítico** de la fila.
    carga: excluir una divisa en silencio es peor que no arrancar.
 2. Agrupar divisas por proveedor y construir una petición por grupo:
    `GET /v2/rates?from={desde}&to={hasta}&base=EUR&quotes=...&providers={key}&expand=providers`.
-3. Llamar con `httpx`, timeout 30 s, reintento con *backoff* exponencial (3 intentos).
-4. Parsear el array plano y comprobar que la atribución contiene **solo** el
+3. Llamar con `httpx`, timeout 30 s, reintento con *backoff* exponencial (3 intentos),
+   validar estado/cuerpo y guardar los bytes exactos en raw por SHA-256.
+4. Parsear desde raw el array plano y comprobar que la atribución contiene **solo** el
    proveedor pedido y su fecha real. Tanto `providers=<key>` como
    `expand=providers` son obligatorios: filtrar sin expandir no deja evidencia
    en el JSON. Enriquecer/validar `rate_type` contra un snapshot de
@@ -113,9 +114,9 @@ el **destino analítico** de la fila.
    falso «dato rancio».
 6. Añadir `_ingested_at`, `_source_url`, `_source_hash`, `_pipeline_version` y
    `policy_version`.
-7. Validar con `TiposCambioBronze` (Pandera, `strict=True`). Los importes viajan
-   como `DECIMAL` serializado a texto y `policy_version` como entero: el contrato
-   de `04-fuentes` y el código emiten lo mismo.
+7. Validar con `TiposCambioBronze` (Pandera, `strict=True`). En JSON la tasa se
+   parsea como texto/`Decimal`; en Parquet se escribe como decimal nativo y
+   `policy_version` como entero.
 8. Escribir a `.tmp` y renombrar.
 
 **Falla si:**
@@ -153,9 +154,9 @@ sola serie.
 | | |
 |---|---|
 | **Entrada** | Id de tabla + ventana de meses (por defecto, los últimos **18**) |
-| **Salida** | `bronze/frontur/tabla={id}/anio_mes=YYYY-MM/data.parquet` |
+| **Salida** | Raw JSON + `bronze/frontur/tabla={id}/anio_mes=YYYY-MM/snapshot_date=YYYY-MM-DD/data.parquet` |
 | **Garantiza** | Todas las páginas recuperadas; país normalizable a ISO2 |
-| **Idempotente** | ✅ overwrite por `anio_mes` |
+| **Idempotente** | ✅ reproduce el mismo snapshot; no pisa *vintages* anteriores |
 | **Depende de** | Catálogo de tablas descubierto (OP-02a) |
 
 **Flujo:**
@@ -164,7 +165,7 @@ sola serie.
 2. **Paginar** con `page=n` hasta que una página devuelva < 500 filas
 3. Aplanar la estructura anidada del INE a formato tabular
 4. Marcar `es_provisional` según los metadatos
-5. Validar y escribir, particionando por `anio_mes`
+5. Guardar raw, validar y escribir por `anio_mes/snapshot_date`
 
 > ⚠️ **La paginación es el fallo número uno de esta operación.** El límite es de
 > **500 resultados por página** y no hay ningún aviso al alcanzarlo. La validación
@@ -177,7 +178,8 @@ enero— tarda **14 meses** en revisarse. Una ventana de 12 meses no la vería
 nunca. De ahí los 18 meses, más una recarga completa programada en marzo.
 
 Recargar 18 meses cada día solo es viable porque la operación es **idempotente**:
-reescribe particiones, no acumula filas. Es el ejemplo más claro de por qué la
+el mismo hash reproduce el mismo snapshot, pero una revisión crea un *vintage*
+nuevo. Es el ejemplo más claro de por qué la
 idempotencia no es purismo — es lo que hace posible el diseño correcto.
 
 ### OP-02a · Descubrimiento de tablas
@@ -199,20 +201,18 @@ tabla en silencio.
 
 | | |
 |---|---|
-| **Entrada** | Id de tabla 24746 + ventana de meses |
-| **Salida** | `bronze/egatur/anio_mes=YYYY-MM/data.parquet` |
-| **Garantiza** | Matriz CCAA × país completa por mes |
+| **Entrada** | Tabla 24746 + ventana de años |
+| **Salida** | `bronze/egatur/tabla=24746/anio=YYYY/data.parquet` |
+| **Garantiza** | Matriz anual de grupos CCAA × grupos de país, sin inventar detalle |
 | **Idempotente** | ✅ |
 
-Idéntica a OP-02 en mecánica. Se lista aparte porque **su papel es distinto**: es
-la **semilla** del IPF, la estructura territorial de cada nacionalidad. Si esta
-tabla falla, el IPF pierde su anclaje en datos oficiales y habría que caer a un
-reparto proporcional, mucho más pobre.
+Es la semilla estructural del IPF, pero la tabla es **anual y agrupada**. La
+expansión a categorías y meses ocurre en OP-20, queda etiquetada como estimada y
+se prueba con sensibilidad. El parser conserva los literales y símbolos reales.
 
-> ⚠️ **Celdas vacías por secreto estadístico.** El INE suprime valores con muestra
-> insuficiente. En el IPF, un cero estructural en la semilla **impide** que esa
-> celda reciba masa nunca. Tratamiento: sustituir los vacíos por un valor
-> pequeño (*smoothing*) y **declararlo**.
+> ⚠️ Un vacío no se declara secreto estadístico sin leer la nota de la tabla.
+> Se distinguen cero, ausente, no aplicable y suprimido. Solo el último puede
+> requerir *smoothing*, con regla y sensibilidad declaradas.
 
 ---
 
@@ -221,23 +221,26 @@ reparto proporcional, mucho más pobre.
 | | |
 |---|---|
 | **Entrada** | Un mes |
-| **Salida** | `bronze/aena/anio_mes=YYYY-MM/<hash>.xls` |
-| **Garantiza** | El fichero original íntegro, sin transformar |
+| **Salida** | raw: bytes exactos; bronze: `bronze/aena/anio_mes=YYYY-MM/data.parquet` |
+| **Garantiza** | Ranking mensual, bloque de pasajeros y solo aeropuertos españoles |
 | **Idempotente** | ✅ (control por hash) |
 
 **Flujo:**
 
 1. Resolver la URL del informe del mes (patrón, o listado)
 2. Descargar
-3. Calcular SHA-256; si ya existe ese hash, no reescribir
-4. Guardar **tal cual**. El parseo es de silver, no de bronze
+3. Calcular SHA-256 y guardar bytes exactos en raw si el hash es nuevo
+4. Elegir `Ranking mensual`, no acumulado, y el bloque de pasajeros
+5. Excluir totales y secciones de Brasil/Reino Unido; reconciliar con `Total Aeropuertos Españoles`
+6. Escribir bronze fuente-fiel; silver aplica IATA, CCAA y reglas canónicas
 
-> 💡 **Bronze guarda el binario original.** Cuando el parser falle dentro de seis
+> 💡 **Raw guarda el binario original.** Cuando el parser falle dentro de seis
 > meses —y fallará—, podrás depurarlo contra el fichero exacto que causó el
 > problema, sin volver a descargar nada.
 
 > ⚠️ **Pasajeros no significa turistas que llegan.** Antes de usar el XLS se
-> documenta si la métrica incluye llegadas, salidas, conexiones o doméstico. La
+> El XLS abierto mide pasajeros totales que embarcan o desembarcan; mezcla
+> doméstico e internacional y puede incluir conexiones. La
 > cuota de AENA es un proxy para repartir dentro de una CCAA, no una medición de
 > nacionalidad ni de turistas.
 
@@ -262,21 +265,20 @@ alto valor predictivo y no están en la librería.
 
 | | |
 |---|---|
-| **Entrada** | Id de tabla descubierto + ventana de periodos y periodicidad declarada |
-| **Salida** | `bronze/etr/tabla={id}/periodicidad=<mensual|trimestral|anual>/periodo=<valor>/data.parquet` |
-| **Garantiza** | Viajes de residentes al extranjero conservando destino, periodo, unidad y provisionalidad cuando existan |
+| **Entrada** | ETR 12497 + meses; Eurostat `tour_dem_ttw` + años |
+| **Salida** | `bronze/etr/tabla=12497/anio_mes=...` y `bronze/eurostat_tour_dem_ttw/anio=...` |
+| **Garantiza** | Total mensual extranjero y mezcla anual de destino conservados por separado |
 | **Idempotente** | ✅ snapshot por periodo, hash y versión de publicación |
 | **Depende de** | Catálogo de tablas descubierto (OP-02a) |
 
-Esta fuente ancla `VENTA_DIVISA`: residentes que necesitan moneda para viajar
-fuera de España. Antes de programarla se guardan en `config/ine_tablas.yml` el
-id, las variables, las unidades y la fecha de verificación. Si cambia la
-estructura, falla; nunca elige otra tabla por parecido de nombre.
+ETR 12497 ancla el total mensual de exposición a `VENTA_DIVISA`; no contiene el
+país extranjero. Eurostat aporta la mezcla anual. Antes de programarlas se
+guardan ids/dataset, variables, unidades y fecha de verificación. El reparto
+mensual país/divisa es una transformación estimada posterior.
 
 > ⚠️ Viajes y gasto no son ventas observadas de efectivo. Son variables de
-> exposición para calibrar datos sintéticos. Se usa mensual si el cruce oficial
-> lo ofrece; si es trimestral, la desagregación conserva el agregado y queda
-> marcada como estimada.
+> exposición para calibrar datos sintéticos. Que el total ETR sea mensual no
+> convierte la mezcla anual de Eurostat en observación mensual.
 
 ---
 
@@ -321,7 +323,7 @@ revisiones sigue siendo posible sin ensuciar la tabla principal.
 
 | | |
 |---|---|
-| **Entrada** | Marginales de FRONTUR (país, CCAA) + semilla de EGATUR |
+| **Entrada** | Marginales mensuales FRONTUR + semilla anual agrupada EGATUR + regla de expansión |
 | **Salida** | `int_turistas_pais_aeropuerto_mes` |
 | **Garantiza** | Cada marginal dentro de tolerancia 0,01 %; sin negativos ni NaN |
 | **Falla si** | No converge en 50 iteraciones, o las marginales son inconsistentes |
@@ -330,7 +332,8 @@ revisiones sigue siendo posible sin ensuciar la tabla principal.
 
 **Flujo:**
 
-1. Construir la semilla desde EGATUR (normalizada, con *smoothing* de ceros)
+1. Construir la semilla expandiendo los grupos EGATUR; clasificar vacíos y
+   aplicar *smoothing* solo a supresiones confirmadas
 2. Comprobar consistencia de marginales: `Σ país == Σ CCAA` (± tolerancia)
 3. Si no cuadran, escalar la marginal CCAA al total de la marginal por país,
    registrar factor y motivo; detenerse si el ajuste supera el umbral acordado
@@ -355,7 +358,7 @@ Detalle completo en [`06-simulador §3.0`](06-simulador.md#30-etapa-0--reconstru
 
 | | |
 |---|---|
-| **Entrada** | IPF receptor + ETR/FAMILITUR emisor + parámetros del simulador |
+| **Entrada** | IPF receptor + ETR 12497 mensual + Eurostat anual + parámetros |
 | **Salida** | `flujo_eur(aeropuerto, país, divisa, sentido, mes)` |
 | **Garantiza** | `COMPRA_DIVISA` y `VENTA_DIVISA` separados y reconciliados cada uno con su ancla ± tolerancia |
 | **Idempotente** | ✅ determinista |
@@ -367,7 +370,7 @@ Detalle completo en [`06-simulador §3.0`](06-simulador.md#30-etapa-0--reconstru
 | **Entrada** | Flujos mensuales + perfiles + calendario |
 | **Salida** | `flujo_eur(..., sentido, día, hora)` |
 | **Garantiza** | **La suma por mes y sentido se conserva exactamente** |
-| **Idempotente** | ✅ semilla derivada de la fecha |
+| **Idempotente** | ✅ proceso de ruido con semilla derivada del mes y versión |
 
 > 💡 **La conservación del total mensual es por construcción**, no por suerte: los
 > pesos se normalizan dividiendo por su suma. Es lo que hace que el test de
@@ -459,9 +462,11 @@ periodo, para que la comparación sea limpia.
 | **Garantiza** | Sin fuga temporal; cuantiles ordenados; cobertura verificada |
 | **Idempotente** | ✅ con semilla fijada |
 
-**Falla si:** la cobertura empírica se aleja del nominal → el modelo está mal
-calibrado y **la política construida encima fallará sistemáticamente**, por muy
-bueno que sea el MASE. Es una condición de parada, no un aviso.
+**Falla si:** la cobertura empírica queda fuera del intervalo alcanzable y de la
+tolerancia definida. En demanda discreta/intermitente una cobertura nominal
+exacta puede ser imposible; se usa cobertura de demanda acumulada al horizonte
+o PIT aleatorizado. MASE con denominador naive cero se marca no aplicable, no se
+promedia como cero ni infinito.
 
 ## OP-51 · Política de inventario
 

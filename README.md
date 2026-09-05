@@ -61,20 +61,25 @@ Este proyecto combina **datos reales** y **datos sintéticos**, y la separación
 explícita:
 
 - **Reales**: tipos de cambio institucionales obtenidos con Frankfurter v2
-  (**ECB cuando cubre; proveedor único aprobado por divisa exótica**), turistas por país de
-  residencia y por CCAA de destino (INE / FRONTUR), gasto por CCAA × país
-  (INE / EGATUR), viajes de residentes al extranjero (INE / ETR/FAMILITUR),
-  pasajeros por aeropuerto (AENA), calendario de festivos.
+  (**ECB cuando cubre; proveedor único aprobado por divisa exótica**), turistas
+  mensuales por país de residencia y por CCAA de destino (INE / FRONTUR),
+  estructura **anual y agrupada** de gasto por CCAA × país (INE / EGATUR 24746),
+  viajes mensuales de residentes al extranjero como total agregado (INE /
+  ETR/FAMILITUR 12497), mezcla anual de destinos (Eurostat `tour_dem_ttw`) y
+  pasajeros **totales** por aeropuerto (AENA). Cada cifra conserva su grano original.
 - **Estimados**: la distribución de turistas por **país × aeropuerto** no existe
-  publicada. Se reconstruye con **IPF** anclando en las marginales oficiales.
-  Las marginales cuadran dentro de una tolerancia comprobada; la estructura interna es estimada y
-  sus tres supuestos están declarados en
+  publicada. Se reconstruye con **IPF** anclando las marginales mensuales de
+  FRONTUR en una semilla anual y agrupada de EGATUR, y usando el tráfico total
+  de AENA solo como proxy territorial. También es estimada la distribución
+  mensual de viajes emisores por divisa. Las marginales cuadran dentro de una
+  tolerancia comprobada; la estructura interna es estimada y sus supuestos están declarados en
   [`docs/06-simulador.md §3.0`](docs/06-simulador.md#30-etapa-0--reconstrucción-de-la-conjunta-país--aeropuerto-ipf).
 - **Sintéticos**: las **transacciones individuales**. No existe ninguna fuente
   pública de transacciones de cambio de divisa. Se generan con un simulador
-  calibrado contra los agregados oficiales anteriores y **validado**: al
-  reagregar las transacciones sintéticas a nivel mensual, deben reproducir las
-  cifras reales del INE dentro de una tolerancia declarada.
+  calibrado contra los agregados oficiales anteriores. Al reagregar deben
+  conservar las cifras del INE dentro de una tolerancia; esa reconciliación es
+  una invariante, **no prueba por sí sola que el detalle sintético sea real**.
+  La evaluación añade señal retenida y sensibilidad, o declara que no hay ancla.
   → Ver [`docs/06-simulador.md`](docs/06-simulador.md) y el notebook de validación.
 
 Ningún dato procede de ninguna empresa concreta. El proyecto modela el **problema

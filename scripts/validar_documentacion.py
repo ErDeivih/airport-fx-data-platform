@@ -110,7 +110,7 @@ def comprobar_inventario_bidireccional(errores: list[str]) -> None:
     requisitos = {
         "README.md": ["COMPRA_DIVISA", "VENTA_DIVISA", "ETR/FAMILITUR"],
         "docs/02-arquitectura.md": ["ADR-010", "COMPRA_DIVISA", "VENTA_DIVISA"],
-        "docs/04-fuentes-de-datos.md": ["estimaciones **mensuales, trimestrales y anuales**"],
+        "docs/04-fuentes-de-datos.md": ["ETR 12497", "Eurostat `tour_dem_ttw`"],
         "docs/05-modelo-de-datos.md": [
             "fct_flujos_diarios",
             "ventas_no_atendidas",
@@ -146,6 +146,47 @@ def comprobar_config_documentada(errores: list[str]) -> None:
     for clave in sorted(interesantes):
         if clave not in doc:
             errores.append(f"clave de fx_sources.yml no documentada en docs/04: {clave!r}")
+
+
+def comprobar_granos_de_fuente(errores: list[str]) -> None:
+    """Protege los granos revalidados contra fuentes oficiales el 05-09-2026."""
+    requisitos = {
+        "README.md": ["anual y agrupada", "pasajeros **totales**", "tour_dem_ttw"],
+        "docs/04-fuentes-de-datos.md": [
+            "CCAA agrupada × grupo de país × año",
+            "tabla **12497**",
+            "Ranking mensual",
+            "Total Aeropuertos Españoles",
+        ],
+        "docs/05-modelo-de-datos.md": [
+            "grupo de CCAA × grupo de país de residencia × año",
+            "`raw/<fuente>`",
+            "No existe `pasajeros_internacional`",
+        ],
+        "docs/06-simulador.md": ["semilla anual agrupada", "pax_total(a, m)"],
+        "docs/08-forecasting.md": [
+            "h_ciclo",
+            "Los cuantiles no son aditivos",
+            "denominador naive es cero",
+        ],
+        "docs/20-calidad-y-limpieza.md": ["Nulo no es cero", "200 vacío"],
+    }
+    for nombre, fragmentos in requisitos.items():
+        texto = (RAIZ / nombre).read_text(encoding="utf-8")
+        for fragmento in fragmentos:
+            if fragmento not in texto:
+                errores.append(f"grano o limpieza incompletos en {nombre}: {fragmento!r}")
+
+    prohibidas = {
+        "docs/04-fuentes-de-datos.md": ["| CCAA × país × mes | Mensual |"],
+        "docs/05-modelo-de-datos.md": ["| `pasajeros_internacional` | `INTEGER` |"],
+        "docs/16-catalogo-operaciones.md": ["Matriz CCAA × país completa por mes"],
+    }
+    for nombre, fragmentos in prohibidas.items():
+        texto = (RAIZ / nombre).read_text(encoding="utf-8")
+        for fragmento in fragmentos:
+            if fragmento in texto:
+                errores.append(f"grano obsoleto en {nombre}: {fragmento!r}")
 
 
 def comprobar_stack_real(errores: list[str]) -> None:
@@ -185,6 +226,7 @@ def main() -> int:
     comprobar_politica_fx(errores)
     comprobar_inventario_bidireccional(errores)
     comprobar_config_documentada(errores)
+    comprobar_granos_de_fuente(errores)
     comprobar_stack_real(errores)
     comprobar_estado_real(errores)
 

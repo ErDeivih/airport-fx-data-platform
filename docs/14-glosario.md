@@ -234,7 +234,8 @@ La métrica operativa cuando la capacidad de revisión es limitada.
 **Quantile crossing.** Que el p80 predicho supere al p90 por entrenarlos por
 separado. Se corrige ordenando.
 
-**Ratio crítico.** `p/(p+h)` en el newsvendor: el cuantil que hay que pedir.
+**Ratio crítico.** `p/(p+h_ciclo)` en el newsvendor de un periodo: cuantil que
+minimiza el coste simplificado cuando ambos costes están referidos al mismo ciclo.
 
 **Reconciliación jerárquica.** Ajustar predicciones de distintos niveles para que
 sumen de forma coherente.

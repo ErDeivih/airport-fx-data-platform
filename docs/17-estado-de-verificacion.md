@@ -1,7 +1,7 @@
 # 17 — Estado de verificación
 
-> Auditoría inicial del 19 de agosto y consolidación del **25 de agosto de
-> 2026**, antes de iniciar la implementación.
+> Auditoría inicial del 19 de agosto, consolidación del 25 de agosto y
+> revalidación de grano y ficheros reales del **5 de septiembre de 2026**.
 >
 > Este documento existe para responder a una sola pregunta: **¿qué puedo dar por
 > cierto y qué no?** Nada de lo que hay aquí es opinión: cada fila está
@@ -24,7 +24,7 @@
 |---|---|---|
 | Frankfurter v2 responde y cubre divisas exóticas | 🟢 | Llamada real: `MAD`, `ARS`, `THB` devueltos |
 | Frankfurter v1 omite exóticas **sin error** | 🟢 | Llamada real: `MAD` pedido, no devuelto, HTTP 200 |
-| v1 = 31 divisas | 🟢 | `/v1/currencies` enumerado |
+| v1 = 30 divisas vigentes en la revisión | 🟢 | `/v1/currencies` enumerado; BGN ya no aparece tras adopción del euro |
 | `/v2/currencies` = 165 vigentes; `scope=all` = 201 | 🟢 | Revalidado 24-08-2026; conteos pueden evolucionar |
 | v2 blended mezcla proveedores y calendarios | 🟢 | Domingo difiere de viernes; con `providers=ECB` solo hay días publicados |
 | `expand=providers` permite conservar atribución | 🟢 | Documentación oficial de Frankfurter v2 |
@@ -41,11 +41,13 @@
 | Paginación del INE a 500 filas | 🟢 | Documentación oficial |
 | Tabla 10822 = turistas por país de residencia | 🟢 | INE + datos.gob.es |
 | Tabla 13864 = turistas por motivo del viaje | 🟢 | INE |
-| **Tabla 24746 = gasto por CCAA × país (la semilla del IPF)** | 🟢 | datos.gob.es |
+| **Tabla 24746 = gasto anual por grupos de CCAA × grupos de país** | 🟢 | Ficha y tabla oficial INE; no es mensual ni 25×17 |
 | **FRONTUR NO desglosa por aeropuerto** | 🟢 | Página de últimos datos del INE |
 | **Retraso de publicación: ~34 días** | 🟢 | Junio 2026 → publicado 3 ago 2026 |
 | **Revisión anual: en marzo del año siguiente** | 🟢 | Texto literal de la nota de prensa |
-| AENA publica XLS por aeropuerto sin registro | 🟢 | Portal de estadísticas |
+| AENA publica XLS mensual abierto por aeropuerto | 🟢 | Fichero julio 2026 inspeccionado: rankings mensual/acumulado y bloques pasajeros/operaciones/carga |
+| El XLS abierto AENA mezcla red española, brasileña y británica | 🟢 | Totales/secciones identificados; hay que filtrar aeropuertos españoles |
+| El XLS abierto AENA aporta pasajeros totales, no internacionales | 🟢 | Cabecera y nota del fichero: pasajeros embarcados o desembarcados |
 | Dataestur transporte aéreo = **PDF, ForwardKeys, muestra** | 🟢 | Portal + blog de Dataestur |
 | Eurostat `avia_paoc` responde (JSON-stat 2.0) | 🟢 | Llamada real, dimensiones enumeradas |
 | Eurostat `avia_par_es` da timeout por API | 🟢 | Dos intentos independientes, con y sin filtros |
@@ -53,11 +55,13 @@
 | `holidays` cubre España por CCAA | 🟢 | Documentación de la librería |
 | **Códigos de subdivisión de `holidays` ≠ ISO 3166-2** | 🔴 | **Verificar en ejecución el día 1** |
 | URLs concretas de la API de Dataestur | 🔴 | Solo se obtienen con el generador del portal |
-| Estructura interna del XLS de AENA | 🔴 | Hace falta un fichero de muestra |
+| Estructura interna del XLS de AENA | 🟢 | Perfilado con el informe oficial de julio de 2026; falta convertirlo en fixture/test |
 | Ids de las tablas de FRONTUR por CCAA y vía de acceso | 🔴 | `TABLAS_OPERACION` pendiente de ejecutar |
 | ETR/FAMILITUR publica viajes de residentes, incluidos viajes al extranjero | 🟢 | Página oficial del INE; última publicación verificada 29-06-2026 |
-| ETR produce estimaciones mensuales, trimestrales y anuales | 🟢 | Definición oficial de la operación; la periodicidad disponible depende de tabla/cruce |
-| Id y variables exactas de ETR/FAMILITUR para destino/gasto/medio | 🔴 | Descubrimiento y perfilado pendientes; no se hardcodean por nombre |
+| ETR 12497 da viajes/pernoctaciones/duración/gasto por tipo de destino | 🟢 | Tabla oficial mensual; `Extranjera` es agregado, no país |
+| ETR 76188 desglosa destino principal anualmente pero mantiene `Extranjero` agregado | 🟢 | Ficha oficial |
+| Eurostat `tour_dem_ttw` aporta viajes por país/región de destino | 🟢 | Metodología y catálogo oficiales; periodicidad anual |
+| Variables/unidades exactas de ETR 12497 y Eurostat para el parser | 🔴 | Grano e ids fijados; falta congelar y perfilar muestras |
 
 ## 2. Normativa (fase 7)
 
@@ -81,14 +85,14 @@
 | Elemento | Estado | Nota |
 |---|---|---|
 | **Umbrales Syntetos–Boylan: ADI 1,32 · CV² 0,49** | 🟢 | Verificado; las 4 categorías correctamente asignadas |
-| Solución del newsvendor `q* = F⁻¹(p/(p+h))` | 🟡 | Resultado clásico de investigación operativa |
+| Baseline newsvendor `q* = F⁻¹(p/(p+h_ciclo))` | 🟡 | Válido cuando ambos costes corresponden al mismo ciclo |
 | MAPE inservible con ceros | 🟡 | Consecuencia matemática directa |
-| MASE robusto a ceros | 🟡 | Por construcción (escala con el error del naive) |
+| MASE admite demanda cero, pero no denominador naive cero | 🟡 | Ese subconjunto se marca no aplicable o usa otra escala |
 | AUC-PR preferible a AUC-ROC con desbalanceo | 🟡 | Consenso establecido |
 | IPF converge con marginales consistentes | 🟡 | Propiedad conocida del algoritmo |
 | LightGBM con `objective='quantile'` | 🟡 | Funcionalidad documentada de la librería |
 | Croston/SBA/TSB en `statsforecast` | 🟡 | Disponibles en la librería |
-| MinT en `hierarchicalforecast` | 🟡 | Disponible |
+| MinT en `hierarchicalforecast` para medias | 🟡 | Cuantiles requieren trayectorias; no son aditivos |
 | `t-364` preserva el día de la semana | 🟢 | 364 = 52 × 7 |
 | **`LASTNONBLANKVALUE` en vez de `LASTNONBLANK(fecha, 1)`** | 🟢 | Corregido en esta auditoría |
 
@@ -98,15 +102,15 @@ Ninguno es verificable. Todos van al README del proyecto.
 
 | # | Supuesto | Dónde | Riesgo si falla |
 |---|---|---|---|
-| S1 | La estructura de **gasto** CCAA×país aproxima la de **turistas** CCAA×país | IPF | Sesgo si el gasto medio varía mucho por nacionalidad dentro de una CCAA |
-| S2 | Dentro de una CCAA, los turistas se reparten entre aeropuertos según el tráfico internacional de AENA | IPF | Pasajeros ≠ turistas; puede mezclar salidas, conexiones y rutas concentradas |
+| S1 | La estructura **anual agrupada** de gasto aproxima la estructura mensual detallada de turistas | IPF | Sesgo por estacionalidad, expansión de grupos y gasto medio desigual |
+| S2 | Dentro de una CCAA, los turistas se reparten según el tráfico **total** AENA | IPF | Mezcla doméstico, salidas, llegadas, conexiones y rutas concentradas |
 | S3 | La CCAA de **destino principal** aproxima la CCAA de **entrada** | IPF | Falso para quien vuela a Madrid y viaja a otra comunidad |
 | S4 | Propensión a cambiar divisa por país (0,05–0,45) | Simulador | Afecta al nivel, no a la forma. Se calibra |
 | S5 | Proporción de efectivo decreciente en el tiempo | Simulador | Si se omite, se inventa una tendencia falsa |
 | S6 | Coste de ruptura ≫ coste de mantener (`p/h` ≈ 9) | Newsvendor | **Por eso se hace análisis de sensibilidad en vez de fijar un número** |
 | S7 | Los importes siguen una log-normal con redondeo psicológico | Simulador | Si falla, la evaluación del detector AML no vale |
 | S8 | Viajes/gasto de ETR aproximan exposición a `VENTA_DIVISA` y FRONTUR/EGATUR a `COMPRA_DIVISA` | Simulador | Ninguna encuesta observa efectivo cambiado; exige calibración y sensibilidad |
-| S9 | La desagregación de ETR y su reparto a aeropuerto conservan el agregado | Simulador | Puede sesgar estacionalidad/localización aunque el total cuadre |
+| S9 | ETR mensual × mezcla anual Eurostat aproxima el país/divisa de destino; AENA reparte aeropuerto | Simulador | Puede sesgar estacionalidad/localización aunque el total cuadre |
 
 ## 5. Correcciones aplicadas en esta auditoría
 
@@ -225,6 +229,25 @@ La CI detecta un push rojo, pero no puede impedir por sí sola que llegue a
 `main`. Para bloquear merges o pushes sin puertas verdes hace falta una regla de
 protección/ruleset del repositorio, decisión separada de permisos y flujo Git.
 
+## 5 sexies. Revalidación de grano y limpieza — 05-09-2026
+
+| # | Qué estaba mal | Corrección | Gravedad |
+|---|---|---|---|
+| C39 | EGATUR 24746 figuraba como CCAA × país × mes | Es anual y agrupada; se conserva como semilla lenta y toda expansión es estimada | **Crítica** |
+| C40 | AENA abierto figuraba como tráfico internacional | El XLS da pasajeros totales y contiene redes de tres países; filtro España, exclusión de totales y reconciliación interna | **Crítica** |
+| C41 | ETR se trataba como destino extranjero mensual detallado | ETR 12497 ancla el total mensual; Eurostat `tour_dem_ttw` aporta la mezcla anual | **Alta** |
+| C42 | Bronze significaba a veces payload exacto y a veces tabla normalizada | Zona raw inmutable para bytes; bronze fuente-fiel y tipado; silver canónico | Alta |
+| C43 | El normalizador evitaba float, pero la spec podía almacenar tasas como texto | Texto/`Decimal` en JSON; decimal nativo en Parquet | Media |
+| C44 | EGP/CBE estaba aprobado sin perfilar calendario y revisiones | Pasa a `pendiente_verificar`; quedan 8 divisas aprobadas y 3 pendientes | Alta |
+| C45 | Ratio newsvendor mezclaba `p` por ciclo con `h` diario | Se usa `h_ciclo`; el modelo de un periodo queda solo como baseline | Alta |
+| C46 | MinT se proponía directamente sobre cuantiles | MinT para medias; cuantiles mediante trayectorias reconciliadas | Alta |
+| C47 | Custodia se acumulaba una vez por evento | Se integra por tiempo entre eventos | Alta |
+| C48 | Semilla diaria contradecía ruido autocorrelado | El ruido se genera y versiona por mes | Alta |
+| C49 | MASE/cobertura podían bloquear series discretas degeneradas | Denominador cero y cobertura alcanzable tienen tratamiento explícito | Media |
+
+Estas correcciones no invalidan el normalizador, la política, la E/S atómica ni
+los tests de OP-01. Sí cambian contratos futuros de EGATUR, ETR, AENA e IPF.
+
 ## 6. Riesgos que siguen abiertos
 
 | # | Riesgo | Mitigación | ¿Bloquea? |
@@ -237,6 +260,8 @@ protección/ruleset del repositorio, decisión separada de permisos y flujo Git.
 | R7 | **Circularidad del simulador** | 4 mitigaciones + techo teórico documentado | **Vigilar** |
 | R9 | El proyecto no se publica | Regla dura: publicar el MVP al cerrar el Ciclo 4 | **El riesgo real** |
 | R10 | Tabla ETR elegida no tiene el grano esperado | Descubrimiento, perfilado y contrato antes del backfill; adaptar alcance sin fingir granularidad | No bloquea OP-01 |
+| R11 | La expansión de grupos EGATUR domina el resultado del IPF | Ejecutar semillas alternativas y publicar sensibilidad | No bloquea OP-01; bloquea afirmar fidelidad del IPF |
+| R12 | AENA total sesga el reparto de turismo internacional | Comparar con fuente detallada si se obtiene; mantener proxy visible | No bloquea el MVP descriptivo |
 
 ## 7. Veredicto
 
@@ -263,10 +288,10 @@ no significa que sea infalible: los siguientes hallazgos surgirán al ejecutar
 el código contra contratos y muestras reales. Por eso cada operación comienza
 con perfilado, prueba de contrato y reconciliación, no con un backfill completo.
 
-**Lo único que bloquea de verdad**, y solo a partir de la mitad de la semana 1,
-es el material de [`15-preparacion §D`](15-preparacion.md#d-lo-que-hay-que-conseguir-a-mano-25-min-):
-un XLS de AENA de muestra y el JSON de `TABLAS_OPERACION` para FRONTUR, EGATUR y
-ETR/FAMILITUR. Dataestur es opcional para el MVP.
+**Lo único que bloquea de verdad**, y no OP-01, es convertir las fuentes ya
+identificadas en contratos ejecutables: fixture AENA; muestras de FRONTUR,
+EGATUR 24746, ETR 12497 y Eurostat `tour_dem_ttw`; ids de FRONTUR por CCAA/vía;
+y reglas de expansión de grupos. Dataestur es opcional para el MVP.
 
 > 🎯 **Y esto es, en sí mismo, un entregable.** Un candidato que llega a una
 > entrevista con un documento de estado de verificación —distinguiendo lo medido,

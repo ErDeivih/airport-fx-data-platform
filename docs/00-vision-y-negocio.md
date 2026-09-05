@@ -99,7 +99,7 @@ proyecto no está terminado por muchas líneas de código que tenga.
 | **Probabilidad sin ruptura (cycle service)** | % de días sin ruptura | Reportar; no confundir con fill rate |
 | **Efectivo medio inmovilizado** | Media del saldo diario en € | Minimizar sujeto al anterior |
 | **Rotación** | Demanda anual / efectivo medio | Maximizar |
-| **MASE del forecast** | Error relativo al naive estacional | < 1,0 (obligatorio); < 0,85 (bueno) |
+| **MASE del forecast** | Error relativo al naive estacional, solo si su denominador > 0 | < 1,0 por segmento elegible; series degeneradas se reportan aparte |
 | **Pinball loss @ q90** | Calidad del cuantil de decisión | Mejor que el cuantil empírico histórico |
 | **Precisión @ 100 alertas** | Alertas AML reales entre las 100 de mayor score | Reportada, no optimizada a ciegas |
 
@@ -118,7 +118,8 @@ aborda:
   no se propone la estrategia de cobertura.
 
 > 🎯 **Entrevista**
-> «Es un problema de *newsvendor* jerárquico con demanda intermitente. Reconstruí
+> «Es un problema de inventario periódico bidireccional con demanda intermitente;
+> uso el *newsvendor* como baseline didáctico. Reconstruí
 > el dominio con fuentes públicas del INE, AENA y proveedores institucionales de
 > tipos de cambio, generé la capa transaccional
 > con un simulador validado contra los agregados oficiales, y el entregable no es
