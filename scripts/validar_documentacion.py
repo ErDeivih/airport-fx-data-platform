@@ -257,6 +257,28 @@ def comprobar_prearranque(errores: list[str]) -> None:
                 errores.append("snapshot de proveedores apunta a otra fuente")
 
 
+def comprobar_guia_aprendizaje(errores: list[str]) -> None:
+    """Exige que la guía viva sea parte visible del contrato documental."""
+    requisitos = {
+        "AGENTS.md": ["docs/22-contrato-guia-aprendizaje.md", "scripts/validar_guia.py"],
+        "README.md": ["learning-site", "guía interactiva"],
+        "docs/22-contrato-guia-aprendizaje.md": [
+            "fallo silencioso",
+            "checkpoint",
+            "real, estimado o sintético",
+        ],
+    }
+    for nombre, fragmentos in requisitos.items():
+        ruta = RAIZ / nombre
+        if not ruta.is_file():
+            errores.append(f"contrato de aprendizaje ausente: {nombre}")
+            continue
+        texto = ruta.read_text(encoding="utf-8")
+        for fragmento in fragmentos:
+            if fragmento not in texto:
+                errores.append(f"guía incompleta en {nombre}: {fragmento!r}")
+
+
 def main() -> int:
     errores: list[str] = []
     comprobar_enlaces(errores)
@@ -269,6 +291,7 @@ def main() -> int:
     comprobar_stack_real(errores)
     comprobar_estado_real(errores)
     comprobar_prearranque(errores)
+    comprobar_guia_aprendizaje(errores)
 
     if errores:
         print(f"DOCUMENTACION: {len(errores)} fallo(s)")

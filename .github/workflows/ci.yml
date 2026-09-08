@@ -46,6 +46,9 @@ jobs:
       - name: Validar documentación
         run: uv run --frozen python -X utf8 scripts/validar_documentacion.py
 
+      - name: Validar guía de aprendizaje
+        run: uv run --frozen python -X utf8 scripts/validar_guia.py
+
       - name: Validar prearranque sin red
         run: uv run --frozen python -X utf8 scripts/preflight.py
 
@@ -82,3 +85,29 @@ jobs:
               raise SystemExit(f"Artefactos locales versionados: {prohibidas}")
           print("Sin .env privados, Parquet, DuckDB ni PBIX versionados.")
           PY
+
+  guia:
+    name: Guía interactiva
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: learning-site
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: learning-site/package-lock.json
+
+      - name: Instalar dependencias bloqueadas
+        run: npm ci
+
+      - name: Analizar guía
+        run: npm run lint
+
+      - name: Construir guía
+        run: npm run build

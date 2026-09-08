@@ -52,6 +52,10 @@ escenario de diseño, no un resultado decidido de antemano.)*
 
 La guía de competencias y el orden recomendado para aprenderlas está en
 [`docs/18-itinerario-profesional-datos-e-ia.md`](docs/18-itinerario-profesional-datos-e-ia.md).
+La [guía interactiva](learning-site/README.md) convierte ese itinerario en nueve
+módulos navegables con el viaje raw → bronze → silver → gold, decisiones de
+herramienta, lectura de código real, fallos silenciosos y checkpoints. Su
+actualización es obligatoria en el mismo cambio que el código.
 
 ---
 
@@ -99,7 +103,16 @@ uv run ruff check .
 uv run mypy
 uv run pytest -q
 uv run python -X utf8 scripts/validar_documentacion.py
+uv run python -X utf8 scripts/validar_guia.py
 uv run python -X utf8 scripts/preflight.py
+```
+
+La guía se abre localmente, sin credenciales ni datos privados:
+
+```powershell
+cd learning-site
+npm ci
+npm run dev
 ```
 
 La prueba numérica usa un grupo pequeño y bloqueado, separado de las

@@ -181,6 +181,7 @@ def ajustar_ipf(
 | 006 | [Cerrar la auditoría: dos modos, días hábiles y un plan realista](006-cerrar-la-auditoria.md) | 1 | 2026-08-27 |
 | 007 | [Revalidar granos y cerrar la limpieza](007-revalidar-granos-y-limpieza.md) | 1 | 2026-09-05 |
 | 008 | [Preparar la operación antes de descargar](008-preparar-la-operacion.md) | 1 | 2026-09-08 |
+| 009 | [Construir la guía interactiva](009-construir-guia-interactiva.md) | 1 | 2026-09-08 |
 
 *(se va rellenando)*
 

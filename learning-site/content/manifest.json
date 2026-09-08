@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-09-08",
+  "project_state": "PRE_OP_NO_DATA",
+  "modules": [
+    {
+      "id": "00",
+      "project_status": "contract_ready",
+      "guide_status": "published",
+      "evidence": [
+        "ESTADO-DEL-PROYECTO.md",
+        "docs/00-vision-y-negocio.md",
+        "docs/01-conceptos-fundamentales.md"
+      ]
+    },
+    {
+      "id": "01",
+      "project_status": "active_no_http",
+      "guide_status": "published",
+      "evidence": [
+        "docs/04-fuentes-de-datos.md",
+        "docs/16-catalogo-operaciones.md",
+        "src/fx/ingest/frankfurter_normalize.py"
+      ]
+    },
+    {
+      "id": "02",
+      "project_status": "planned",
+      "guide_status": "published_outline",
+      "evidence": [
+        "docs/05-modelo-de-datos.md",
+        "docs/20-calidad-y-limpieza.md"
+      ]
+    },
+    {
+      "id": "03",
+      "project_status": "planned",
+      "guide_status": "published_outline",
+      "evidence": ["docs/05-modelo-de-datos.md"]
+    },
+    {
+      "id": "04",
+      "project_status": "planned",
+      "guide_status": "published_outline",
+      "evidence": ["docs/02-arquitectura.md", "docs/12-runbook.md"]
+    },
+    {
+      "id": "05",
+      "project_status": "planned",
+      "guide_status": "published_outline",
+      "evidence": ["docs/06-simulador.md"]
+    },
+    {
+      "id": "06",
+      "project_status": "planned",
+      "guide_status": "published_outline",
+      "evidence": ["docs/08-forecasting.md"]
+    },
+    {
+      "id": "07",
+      "project_status": "planned",
+      "guide_status": "published_outline",
+      "evidence": ["docs/07-powerbi.md"]
+    },
+    {
+      "id": "08",
+      "project_status": "planned",
+      "guide_status": "published_outline",
+      "evidence": [
+        "docs/09-aml.md",
+        "docs/10-rag-normativo.md",
+        "docs/19-arnes-de-agentes-y-deepseek.md"
+      ]
+    }
+  ]
+}

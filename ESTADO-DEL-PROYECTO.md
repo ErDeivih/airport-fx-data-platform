@@ -3,8 +3,8 @@
 **Actualizado:** 8 de septiembre de 2026
 
 **Fase:** Fase 1. Contrato, catálogo, configuración, preflight, normalizador,
-guardián semántico y E/S atómica ejecutables. Sin cliente HTTP de tasas y sin
-bronze todavía.
+guardián semántico, E/S atómica y guía interactiva ejecutables. Sin cliente HTTP
+de tasas y sin bronze todavía.
 
 Este archivo es la instantánea única del estado real. Los documentos de `docs/`
 describen tanto decisiones cerradas como artefactos futuros. Si una ruta figura
@@ -20,6 +20,7 @@ implementada.
 | Power BI, forecasting, AML y RAG | ✅ Diseñado; ❌ no implementado | `docs/07`–`10` |
 | Roadmap, runbook, convenciones, verificación y limpieza | ✅ Documentado | `docs/11`–`17`, `docs/20`–`21` |
 | Itinerario profesional y arnés de IA | ✅ Documentado | `docs/18`–`19` |
+| Guía interactiva de aprendizaje | ✅ Ejecutable; contenido profundo evoluciona por fase | `learning-site/`, contrato en `docs/22` |
 | Prueba de concepto del diseño | ✅ Existe, y usa la primitiva de producción | `scripts/validar_diseno.py` importa `fx.io` |
 | Validador de documentación | ✅ Existe, con puertas doc ↔ código | `scripts/validar_documentacion.py` |
 | Paquete Python `src/fx/` | ✅ Mínimo ejecutable | Normalizador + recorte de contexto + política/catálogo FX + E/S atómica |
@@ -29,7 +30,7 @@ implementada.
 | Power BI/PBIP | ❌ No existe todavía | Fase 4 |
 | Configuración y entorno bloqueado | ✅ Prearranque | lock, política, snapshot de proveedores, `pipeline.yml` y preflight local/de red |
 | CI | ✅ GitHub Actions | Mismas puertas locales, lock congelado y control de artefactos |
-| Repositorio | ✅ Público; revisión en rama | `ErDeivih/airport-fx-data-platform`, `feat/preparar-operacion-op01`; pendiente de revisión/merge a `main` |
+| Repositorio | ✅ Público; revisión en rama | `ErDeivih/airport-fx-data-platform`, `feat/guia-interactiva`; pendiente de revisión/merge a `main` |
 
 ## 2. Qué cubren de verdad los 74 tests
 
@@ -80,6 +81,9 @@ declarada en `tests/fixtures/frankfurter/README.md`.
   queda sin schedule hasta dos ejecuciones manuales más una reejecución.
 - El MVP son los ciclos 0.5–4 del roadmap, ~30 semanas. Antes decía 12–16 y no
   era cierto.
+- La guía es un entregable versionado: cada cambio de comportamiento debe
+  explicar decisión, código, fallo silencioso, evidencia y checkpoint en el
+  mismo commit. Comprensión personal y estado técnico son progresos distintos.
 
 ## 4. Supuestos que deben permanecer visibles
 

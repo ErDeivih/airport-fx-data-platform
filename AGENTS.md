@@ -11,7 +11,9 @@ reproducible y comprensible para una persona que está aprendiendo.
 3. Lee el contrato correspondiente en `docs/04-fuentes-de-datos.md`,
    `docs/05-modelo-de-datos.md` o `docs/06-simulador.md`.
 4. Sigue `docs/13-convenciones.md` para código, pruebas y Git.
-5. Si contrato y código divergen, no elijas en silencio: corrige ambos en el
+5. Lee `docs/22-contrato-guia-aprendizaje.md`: la guía interactiva es parte de
+   la entrega, no una tarea posterior.
+6. Si contrato y código divergen, no elijas en silencio: corrige ambos en el
    mismo cambio o documenta el conflicto.
 
 `ESTADO-DEL-PROYECTO.md` describe lo que existe. Los demás documentos pueden
@@ -31,6 +33,11 @@ simulado como implementación terminada.
   disponible. Un fallo nunca se describe como éxito.
 - Actualiza documentación y bitácora cuando cambie un contrato, una decisión,
   una fuente o un supuesto.
+- En el mismo cambio, actualiza `learning-site/app/learning-data.ts` y
+  `learning-site/content/manifest.json` cuando cambie una operación, fuente,
+  capa, herramienta, algoritmo o resultado. Incluye al menos un fallo que no
+  daría error, su defensa, la evidencia y un checkpoint. Si no aplica, deja una
+  justificación `guía: no aplica` en la bitácora.
 
 ## Datos, evidencia y afirmaciones
 
@@ -80,7 +87,9 @@ ruff format --check .
 pytest -q
 python scripts/validar_diseno.py
 python scripts/validar_documentacion.py
+python scripts/validar_guia.py
 python scripts/preflight.py
+cd learning-site && npm run lint && npm run build
 dbt build
 ```
 
