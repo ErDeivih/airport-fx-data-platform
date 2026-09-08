@@ -1,9 +1,10 @@
 # Estado del proyecto
 
-**Actualizado:** 5 de septiembre de 2026
+**Actualizado:** 8 de septiembre de 2026
 
-**Fase:** Fase 1. Normalizador, guardián semántico con dos modos y E/S atómica
-ejecutables. Sin red y sin bronze todavía.
+**Fase:** Fase 1. Contrato, catálogo, configuración, preflight, normalizador,
+guardián semántico y E/S atómica ejecutables. Sin cliente HTTP de tasas y sin
+bronze todavía.
 
 Este archivo es la instantánea única del estado real. Los documentos de `docs/`
 describen tanto decisiones cerradas como artefactos futuros. Si una ruta figura
@@ -17,20 +18,20 @@ implementada.
 | Visión, conceptos, arquitectura y fuentes | ✅ Documentado | `docs/00`–`04` |
 | Contratos de datos, simulador y operaciones | ✅ Especificado | `docs/05`, `06`, `16` |
 | Power BI, forecasting, AML y RAG | ✅ Diseñado; ❌ no implementado | `docs/07`–`10` |
-| Roadmap, runbook, convenciones, verificación y limpieza | ✅ Documentado | `docs/11`–`17`, `docs/20` |
+| Roadmap, runbook, convenciones, verificación y limpieza | ✅ Documentado | `docs/11`–`17`, `docs/20`–`21` |
 | Itinerario profesional y arnés de IA | ✅ Documentado | `docs/18`–`19` |
 | Prueba de concepto del diseño | ✅ Existe, y usa la primitiva de producción | `scripts/validar_diseno.py` importa `fx.io` |
 | Validador de documentación | ✅ Existe, con puertas doc ↔ código | `scripts/validar_documentacion.py` |
-| Paquete Python `src/fx/` | ✅ Mínimo ejecutable | Normalizador + política FX (2 modos) + E/S atómica independiente del formato |
+| Paquete Python `src/fx/` | ✅ Mínimo ejecutable | Normalizador + recorte de contexto + política/catálogo FX + E/S atómica |
 | Tipos comprobados | ✅ `mypy --strict` sobre `src/` | Puerta local y de CI |
 | Proyecto dbt `transform/` | ❌ No existe todavía | Fase 2 |
-| Tests | ✅ 65 tests unitarios y de integración **de lo que existe** | Ver el alcance real en §2 |
+| Tests | ✅ 74 tests unitarios y de integración **de lo que existe** | Ver el alcance real en §2 |
 | Power BI/PBIP | ❌ No existe todavía | Fase 4 |
-| Configuración y entorno bloqueado | ✅ Mínimo | `pyproject.toml`, `uv.lock`, `.python-version`, `config/fx_sources.yml` |
+| Configuración y entorno bloqueado | ✅ Prearranque | lock, política, snapshot de proveedores, `pipeline.yml` y preflight local/de red |
 | CI | ✅ GitHub Actions | Mismas puertas locales, lock congelado y control de artefactos |
-| Repositorio | ✅ Público; revisión en rama | `ErDeivih/airport-fx-data-platform`, `feat/cerrar-auditoria-op01`; pendiente de revisión/merge a `main` |
+| Repositorio | ✅ Público; revisión en rama | `ErDeivih/airport-fx-data-platform`, `feat/preparar-operacion-op01`; pendiente de revisión/merge a `main` |
 
-## 2. Qué cubren de verdad los 65 tests
+## 2. Qué cubren de verdad los 74 tests
 
 Conviene ser exacto, porque «integración completa de OP-01» era un sobreclaim:
 
@@ -40,7 +41,9 @@ Conviene ser exacto, porque «integración completa de OP-01» era un sobreclaim
 | Política: cobertura, procedencia, `rate_type`, uso, frescura | Validación Pandera del esquema bronze |
 | Los dos modos de validación: diario y backfill | Escritura real de Parquet |
 | Frescura medida en días hábiles del proveedor | Idempotencia sobre particiones reales de bronze |
-| Vocabulario cerrado de estados y claves del YAML | El snapshot de `/v2/providers` |
+| Vocabulario cerrado de estados y claves del YAML | Cliente HTTP y comportamiento de reintentos |
+| Snapshot: trazabilidad, proveedor, nombre, `rate_type` y cobertura declarada | Cobertura histórica real de cada serie |
+| Recorte controlado de una fila previa de contexto en rangos | Manifiesto persistido y recuperación real |
 | Escritura atómica y construcción de rutas Hive | El backfill de verdad |
 
 La integración que existe es `normalizador → política` con cuatro fixtures. Tres
@@ -73,6 +76,8 @@ declarada en `tests/fixtures/frankfurter/README.md`.
 - **Todos los modelos dbt son `table`** (ADR-013), con un incremental de ejercicio.
 - **Raw y bronze están separados** (ADR-016): raw conserva bytes inmutables;
   bronze es tabular, tipado y fuente-fiel, con *vintages* para fuentes revisables.
+- El backfill de OP-01 usa bloques de 366 días, final explícito, concurrencia 1 y
+  queda sin schedule hasta dos ejecuciones manuales más una reejecución.
 - El MVP son los ciclos 0.5–4 del roadmap, ~30 semanas. Antes decía 12–16 y no
   era cierto.
 
@@ -101,12 +106,14 @@ declarada en `tests/fixtures/frankfurter/README.md`.
    dispersión y no como un número suelto.
 10. Los festivos de los proveedores FX (TARGET, Eid) **no están modelados**. Por
     eso los límites de frescura llevan margen en días hábiles.
+11. `currencies` del catálogo de proveedores expresa cobertura histórica, no
+    continuidad actual. ECB contiene MAD en el catálogo, pero no aporta MAD desde
+    2020-10-30; BAM sigue aprobado para la serie del proyecto.
 
 ## 5. Pendientes antes de completar OP-01
 
 El contrato ya está cerrado y sin ambigüedad. Queda construir:
 
-- guardar el snapshot de `/v2/providers` en `config/frankfurter_providers.json`;
 - implementar el cliente HTTP sobre el normalizador y el guardián ya probados;
 - añadir la prueba de contrato de red, marcada y fuera de la suite ordinaria;
 - conectar la escritura Parquet con la primitiva atómica ya probada;
@@ -117,7 +124,8 @@ El contrato ya está cerrado y sin ambigüedad. Queda construir:
 - descubrir y congelar los ids, variables y unidades que aún faltan de FRONTUR;
 - perfilar las tablas 24746 (EGATUR), 12497 (ETR) y `tour_dem_ttw` antes de sus
   ingestas; sus ids, granularidades y papeles ya están fijados;
-- confirmar si las 8 divisas aprobadas son el catálogo final del MVP;
+- revisar después de la rebanada si las 8 divisas aprobadas siguen siendo el
+  catálogo final del MVP; OP-01 empieza con las ocho;
 - verificar los códigos autonómicos de `holidays` contra fuente oficial;
 - perfilar calendario, cobertura y revisiones de EGP/CBE antes de aprobarlo;
   EGP, AED y PEN permanecen `pendiente_verificar` y no se ingieren.
@@ -128,11 +136,11 @@ DeepSeek, AWS y el dataset AML tampoco lo bloquean.
 ## 6. Primera secuencia de trabajo
 
 1. Ejecutar `uv sync --group dev --group design` y las puertas del README.
-2. Guardar y validar un snapshot pequeño de `/v2/providers`.
+2. Ejecutar `scripts/preflight.py --network` el día de la prueba.
 3. Añadir cliente HTTP con timeout/reintentos, sin escritura todavía.
-4. Conectar salida Parquet con la E/S atómica y probar un rango pequeño.
-5. Ejecutar una prueba de contrato de red separada de los tests unitarios.
-6. Solo entonces iniciar backfill por proveedor y rango, con `modo=BACKFILL`.
+4. Guardar raw y conectar salida Parquet con la E/S atómica en un rango de 7 días.
+5. Reejecutar, simular una interrupción y ejecutar el contrato de red separado.
+6. Solo entonces iniciar backfill por proveedor en bloques de 366 días.
 7. Cerrar el Ciclo 0.5 del roadmap: una fuente mensual, dbt, un asset con
    `schedule`, una página de Power BI y **publicar**.
 
@@ -188,6 +196,7 @@ reconciliación a medida que se implemente cada fase.
 
 ## 9. Verificación de esta instantánea
 
-Entorno reproducido con Python 3.12 y `uv.lock`. Resultado actual: **65 tests**,
+Entorno reproducido con Python 3.12 y `uv.lock`. Resultado actual: **74 tests**,
 `ruff` limpio, `mypy --strict` sin incidencias, documentación válida y prueba
-numérica de diseño **23/23**. HTTP y persistencia todavía no están implementados.
+numérica de diseño **23/23**. El preflight local y de red está verde. HTTP de
+tasas y persistencia Parquet todavía no están implementados.

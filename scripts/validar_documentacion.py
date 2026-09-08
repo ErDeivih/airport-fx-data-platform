@@ -8,6 +8,7 @@ alineados con varias decisiones cerradas.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from urllib.parse import unquote
@@ -218,6 +219,44 @@ def comprobar_estado_real(errores: list[str]) -> None:
             errores.append(f"el estado sigue marcando como ausente: {directorio}/")
 
 
+def comprobar_prearranque(errores: list[str]) -> None:
+    """Hace ruidosa la desaparición de una decisión necesaria antes de la red."""
+    requeridos = {
+        "config/frankfurter_providers.json": ["source_sha256", "retrieved_at", "providers"],
+        "config/pipeline.yml": [
+            "uso_diario: INFORMATIONAL_REFERENCE",
+            "dias_por_bloque: 366",
+            "concurrencia_maxima: 1",
+            "habilitada: false",
+        ],
+        "docs/21-prearranque-operativo.md": [
+            "RAW_SAVED",
+            "BRONZE_COMMITTED",
+            "recortar_filas_al_rango",
+            "scripts/preflight.py --network",
+        ],
+    }
+    for nombre, fragmentos in requeridos.items():
+        ruta = RAIZ / nombre
+        if not ruta.exists():
+            errores.append(f"artefacto de prearranque ausente: {nombre}")
+            continue
+        texto = ruta.read_text(encoding="utf-8")
+        for fragmento in fragmentos:
+            if fragmento not in texto:
+                errores.append(f"prearranque incompleto en {nombre}: {fragmento!r}")
+
+    ruta_snapshot = RAIZ / "config" / "frankfurter_providers.json"
+    if ruta_snapshot.exists():
+        try:
+            snapshot = json.loads(ruta_snapshot.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            errores.append(f"snapshot de proveedores no es JSON válido: {exc}")
+        else:
+            if snapshot.get("source_url") != "https://api.frankfurter.dev/v2/providers":
+                errores.append("snapshot de proveedores apunta a otra fuente")
+
+
 def main() -> int:
     errores: list[str] = []
     comprobar_enlaces(errores)
@@ -229,6 +268,7 @@ def main() -> int:
     comprobar_granos_de_fuente(errores)
     comprobar_stack_real(errores)
     comprobar_estado_real(errores)
+    comprobar_prearranque(errores)
 
     if errores:
         print(f"DOCUMENTACION: {len(errores)} fallo(s)")

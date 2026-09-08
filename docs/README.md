@@ -27,6 +27,7 @@ primera vez.
 | 18 | [Itinerario profesional: datos e IA](18-itinerario-profesional-datos-e-ia.md) | Qué aprender para Data Engineer, Analyst, Science y AI Engineering; matemáticas, RAG, fine-tuning y *harnesses* | Antes de planificar o añadir una fase de IA |
 | 19 | [Arnés de agentes y DeepSeek](19-arnes-de-agentes-y-deepseek.md) | Permisos, coste, evaluación y control humano para usar IA al programar | Solo después del MVP o en una prueba aislada |
 | 20 | [Calidad, limpieza y trazabilidad](20-calidad-y-limpieza.md) | Qué se limpia en raw/bronze/silver, controles por fuente y definición de listo | Antes de implementar cada ingesta |
+| 21 | [Prearranque operativo](21-prearranque-operativo.md) | Configuración segura, estados, recuperación y puertas antes de tocar datos | Justo antes de OP-01 |
 | — | [Estado real del proyecto](../ESTADO-DEL-PROYECTO.md) | Qué existe, qué es diseño futuro y cuál es la siguiente tarea | **Siempre primero** |
 | — | [`scripts/validar_diseno.py`](../scripts/validar_diseno.py) | **Validación ejecutable**: 23 comprobaciones sobre idempotencia, IPF, particionado, newsvendor y reproducibilidad | Ejecútalo el día 1 |
 | — | [`scripts/validar_documentacion.py`](../scripts/validar_documentacion.py) | Enlaces, numeración y contradicciones críticas de la documentación | Después de cambiar cualquier Markdown |

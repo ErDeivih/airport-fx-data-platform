@@ -80,6 +80,7 @@ ruff format --check .
 pytest -q
 python scripts/validar_diseno.py
 python scripts/validar_documentacion.py
+python scripts/preflight.py
 dbt build
 ```
 

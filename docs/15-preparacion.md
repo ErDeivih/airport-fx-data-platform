@@ -145,11 +145,12 @@ Características de vista previa` → busca **"Power BI Project (.pbip)"**.
 Algunas redes corporativas o algunos antivirus bloquean llamadas salientes.
 
 ```powershell
-curl.exe "https://api.frankfurter.dev/v2/rates?date=2026-08-14&base=EUR&quotes=GBP,MAD"
+uv run --frozen python -X utf8 scripts/preflight.py --network
 curl.exe "https://servicios.ine.es/wstempus/js/ES/DATOS_TABLA/10822?nult=2&tip=A"
 ```
-✅ **Éxito:** la primera devuelve un array JSON con GBP y MAD; la segunda,
-JSON del INE.
+✅ **Éxito:** el preflight compara el catálogo remoto con la política sin
+descargar tasas; la segunda llamada devuelve JSON no vacío del INE. Ambos accesos
+se verificaron desde esta máquina el 08-09-2026 (HTTP 200).
 ⚠️ Si el INE devuelve un error 403, prueba a añadir cabecera de *User-Agent*.
 Dímelo y lo dejamos resuelto en el código de ingesta.
 
@@ -312,23 +313,23 @@ bloqueante.**
 
 ```
 INSTALACIÓN
-[ ] A1  Python 3.12+
-[ ] A2  Git configurado
-[ ] A3  uv
+[x] A1  Python 3.12+
+[x] A2  Git configurado
+[x] A3  uv
 [ ] A4  Power BI Desktop
 [ ] A5  VS Code + extensiones
-[ ] A6  Prueba de fuego del stack sin errores
+[x] A6  Puertas actuales + preflight local/de red sin errores
 
 VERIFICACIONES (dime el resultado de cada una)
 [ ] B1  Power BI ↔ Parquet          → resultado: ______
 [ ] B2  Dagster en Windows          → resultado: ______
 [ ] B3  PBIP disponible             → resultado: ______
-[ ] B4  Acceso a Frankfurter e INE  → resultado: ______
+[x] B4  Acceso a Frankfurter e INE  → HTTP 200 el 08-09-2026
 [ ] B5  Ollama (opcional)           → resultado: ______
 [ ] --  RAM / GPU / disco libre     → resultado: ______
 
 CUENTAS
-[ ] C1  Repo GitHub público creado y clonado
+[x] C1  Repo GitHub público creado y clonado
 [ ] C2  Kaggle (puede esperar a la semana 6)
 
 MATERIAL (esto me bloquea a mí)
@@ -338,14 +339,13 @@ MATERIAL (esto me bloquea a mí)
 
 DECISIONES
 [ ] E1  Alcance elegido: ______
-[ ] E2  Mapa FX del MVP: ECB si cubre; si no, proveedor único + rate_type
-        + antigüedad máxima por divisa: ______
-[ ] E3  Nombre del repo: ______
+[x] E2  OP-01 empieza con 8 divisas: ECB para 7 y BAM para MAD; 3 pendientes
+[x] E3  Nombre del repo: airport-fx-data-platform
 ```
 
-**Lo mínimo para que yo empiece: A1–A6, B4 y E2 para las primeras divisas.** Con eso arranco la ingesta de
-Frankfurter y del INE, que es medio día de trabajo. D1–D3 hacen falta para
-completar la semana 1, no para empezarla.
+**OP-01 ya puede empezar.** A4/A5 son comodidad de trabajo y B1–B3 pertenecen a
+capas posteriores; no bloquean la primera descarga de siete días. D1–D3 tampoco
+bloquean OP-01 y se resuelven justo antes de su fuente correspondiente.
 
 ---
 

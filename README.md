@@ -99,6 +99,7 @@ uv run ruff check .
 uv run mypy
 uv run pytest -q
 uv run python -X utf8 scripts/validar_documentacion.py
+uv run python -X utf8 scripts/preflight.py
 ```
 
 La prueba numérica usa un grupo pequeño y bloqueado, separado de las
@@ -157,12 +158,14 @@ El repositorio está en **Fase 1, OP-01**. Contiene paquete Python mínimo,
 política versionada, fixtures mínimas y un normalizador estricto que separa fecha
 solicitada y efectiva y exige atribución expandida. El guardián semántico valida
 en dos modos —ingesta diaria y backfill— y mide la frescura en días hábiles del
-proveedor. Incluye una primitiva de escritura atómica, tipos comprobados con
-`mypy --strict` y CI reproducible.
+proveedor. Incluye snapshot de proveedores contrastado, configuración operativa,
+un preflight local/de red, una primitiva de escritura atómica, tipos comprobados
+con `mypy --strict` y CI reproducible.
 
-Aún **no** realiza peticiones HTTP ni escribe bronze; no existen dbt ni Power BI.
-El siguiente incremento es guardar el snapshot de `/v2/providers` y construir el
-cliente HTTP sobre este contrato antes de persistir o hacer backfill.
+Aún **no** realiza peticiones HTTP de tasas ni escribe bronze; no existen dbt ni
+Power BI. El siguiente incremento es construir el cliente HTTP sobre el snapshot
+y [`pipeline.yml`](config/pipeline.yml), persistir raw y probar siete días antes
+de cualquier backfill.
 
 ## Coste
 

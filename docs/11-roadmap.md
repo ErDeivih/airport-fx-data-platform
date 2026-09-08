@@ -72,7 +72,7 @@ importan más que el orden topológico de dependencias:
 
 | Paso | Tarea | Entregable |
 |---|---|---|
-| 1 | Terminar OP-01: snapshot de `/v2/providers`, cliente HTTP con timeout y reintentos, escritura Parquet sobre la primitiva atómica | Un rango pequeño de tipos de cambio en bronze |
+| 1 | Terminar OP-01: snapshot de `/v2/providers` (✅), cliente HTTP con timeout y reintentos, escritura Parquet sobre la primitiva atómica | Un rango pequeño de tipos de cambio en bronze |
 | 2 | Prueba de contrato de red, separada de la suite | Alarma que avisa si Frankfurter cambia |
 | 3 | Una fuente mensual (FRONTUR, tabla 10822) en bronze | Turistas por país en bronze |
 | 4 | Proyecto dbt: `sources.yml` con freshness y 2–3 modelos con tests | `dbt build` verde |

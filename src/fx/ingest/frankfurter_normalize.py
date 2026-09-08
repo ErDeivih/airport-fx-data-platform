@@ -114,6 +114,38 @@ def normalizar_respuesta_filtrada(
     return filas
 
 
+def recortar_filas_al_rango(
+    filas: Sequence[Mapping[str, Any]], *, desde: date, hasta: date
+) -> list[dict[str, Any]]:
+    """Retira la observación de contexto anterior que puede devolver un rango.
+
+    Frankfurter devuelve la última observación previa cuando ``from`` cae en un
+    día sin publicación. Raw conserva esa evidencia, pero bronze no debe publicar
+    una partición anterior al rango solicitado. Se tolera una sola fecha de
+    contexto; fechas posteriores o varias fechas previas indican que el contrato
+    remoto cambió y se rechazan.
+    """
+    if hasta < desde:
+        raise EsquemaInvalidoError(f"Rango invertido: {desde} > {hasta}.")
+    resultado: list[dict[str, Any]] = []
+    fechas_previas: set[date] = set()
+    for posicion, fila in enumerate(filas):
+        efectiva = _fecha(fila.get("fecha_efectiva"), f"Fila {posicion}.fecha_efectiva")
+        if efectiva > hasta:
+            raise EsquemaInvalidoError(
+                f"fecha_efectiva {efectiva} posterior al final pedido {hasta}."
+            )
+        if efectiva < desde:
+            fechas_previas.add(efectiva)
+            continue
+        resultado.append(dict(fila))
+    if len(fechas_previas) > 1:
+        raise EsquemaInvalidoError(
+            f"La respuesta contiene varias fechas de contexto previas: {sorted(fechas_previas)}."
+        )
+    return resultado
+
+
 def _texto(objeto: Mapping[str, Any], campo: str, posicion: int) -> str:
     valor = objeto.get(campo)
     if not isinstance(valor, str) or not valor.strip():

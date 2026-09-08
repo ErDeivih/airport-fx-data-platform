@@ -9,7 +9,10 @@ from pathlib import Path
 import pytest
 
 from fx.errores import EsquemaInvalidoError
-from fx.ingest.frankfurter_normalize import normalizar_respuesta_filtrada
+from fx.ingest.frankfurter_normalize import (
+    normalizar_respuesta_filtrada,
+    recortar_filas_al_rango,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "frankfurter"
 RATE_TYPES = {"ECB": "reference rate", "BAM": "transfer rate"}
@@ -78,4 +81,36 @@ def test_falla_si_el_catalogo_no_aporta_rate_type():
             proveedor_esperado="ECB",
             rate_type_por_proveedor={},
             policy_version=1,
+        )
+
+
+def test_backfill_retira_la_observacion_de_contexto_anterior():
+    filas = [
+        {"fecha_efectiva": "2018-12-31", "quote": "GBP"},
+        {"fecha_efectiva": "2019-01-02", "quote": "GBP"},
+    ]
+    assert recortar_filas_al_rango(filas, desde=date(2019, 1, 1), hasta=date(2019, 1, 10)) == [
+        {"fecha_efectiva": "2019-01-02", "quote": "GBP"}
+    ]
+
+
+def test_backfill_rechaza_una_fila_posterior_al_rango():
+    with pytest.raises(EsquemaInvalidoError, match="posterior al final"):
+        recortar_filas_al_rango(
+            [{"fecha_efectiva": "2019-01-11"}],
+            desde=date(2019, 1, 1),
+            hasta=date(2019, 1, 10),
+        )
+
+
+def test_backfill_rechaza_varias_fechas_de_contexto():
+    with pytest.raises(EsquemaInvalidoError, match="varias fechas"):
+        recortar_filas_al_rango(
+            [
+                {"fecha_efectiva": "2018-12-30"},
+                {"fecha_efectiva": "2018-12-31"},
+                {"fecha_efectiva": "2019-01-02"},
+            ],
+            desde=date(2019, 1, 1),
+            hasta=date(2019, 1, 10),
         )

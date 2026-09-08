@@ -193,7 +193,7 @@ pies del pipeline sin dejar rastro—, sino que se guarda como snapshot versiona
 | | |
 |---|---|
 | Ruta | `config/frankfurter_providers.json` |
-| Contenido | objeto estable `{fetched_at, source_url, source_hash, providers}`; `providers` conserva la respuesta completa validada |
+| Contenido | proyección estable `{schema_version, retrieved_at, source_url, source_sha256, scope, providers}` de los proveedores referenciados por la política |
 | Se versiona | sí, en Git: es parte del contrato, no un dato |
 | Se refresca | a mano, y el cambio se revisa como cualquier otro cambio de contrato |
 | Falla si | un proveedor aprobado desaparece del snapshot, o su `rate_type` cambia |
@@ -208,6 +208,14 @@ La respuesta HTTP exacta se conserva además en
 obtuvo. Mezclar ambas responsabilidades haría que un refresco automático
 cambiara la política sin revisión humana.
 
+El snapshot fue capturado el **2026-09-07T23:06:41Z** y su contrato se comprueba
+con `provider_catalog.py`. Conserva solo los proveedores que aparecen en la
+política (incluidos pendientes que se están estudiando), mientras
+`source_sha256` identifica la respuesta completa. No debe confundirse
+`currencies` con cobertura vigente: el 08-09-2026 el catálogo de ECB incluía MAD,
+pero una consulta directa mostró que su última observación MAD era del
+30-10-2020. BAM sigue siendo el proveedor aprobado para el periodo actual.
+
 ### Dos modos de petición, dos formas de validar
 
 | | Ingesta diaria | Backfill |
@@ -216,6 +224,11 @@ cambiara la política sin revisión humana.
 | Filas por divisa | una | una **por día publicado** |
 | Clave de unicidad | `divisa` | `(fecha_efectiva, divisa)` |
 | Frescura | se comprueba | no aplica: el objeto es el pasado |
+
+Si `from` cae en un día sin publicación, la API puede añadir la última
+observación anterior como contexto. Raw la conserva; antes de validar y publicar
+bronze se permite y recorta **una sola fecha previa**. Una fecha posterior a
+`to` o varias fechas previas se tratan como cambio de contrato.
 
 Están implementados como modos explícitos en `validar_respuesta`
 ([ADR-014](02-arquitectura.md#adr-014--op-01-valida-en-dos-modos-diario-y-backfill)).

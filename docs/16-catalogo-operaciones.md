@@ -98,7 +98,8 @@ el **destino analítico** de la fila.
    estado distinto de `aprobada` impiden materializar silver de referencia. Un
    estado fuera del vocabulario (`aprobada`, `pendiente_verificar`) aborta la
    carga: excluir una divisa en silencio es peor que no arrancar.
-2. Agrupar divisas por proveedor y construir una petición por grupo:
+2. Agrupar divisas por proveedor y construir una petición por grupo y bloque de
+   hasta 366 días:
    `GET /v2/rates?from={desde}&to={hasta}&base=EUR&quotes=...&providers={key}&expand=providers`.
 3. Llamar con `httpx`, timeout 30 s, reintento con *backoff* exponencial (3 intentos),
    validar estado/cuerpo y guardar los bytes exactos en raw por SHA-256.
@@ -107,17 +108,20 @@ el **destino analítico** de la fila.
    `expand=providers` son obligatorios: filtrar sin expandir no deja evidencia
    en el JSON. Enriquecer/validar `rate_type` contra un snapshot de
    `/v2/providers` y la configuración aprobada.
-5. Separar `fecha_solicitada` de `fecha_efectiva`; exigir que la fecha/tasa
+5. En backfill, conservar en raw pero recortar antes de bronze una única fecha
+   previa de contexto que Frankfurter puede devolver cuando `from` no fue día de
+   publicación. Rechazar cualquier fecha posterior a `to` o varias previas.
+6. Separar `fecha_solicitada` de `fecha_efectiva`; exigir que la fecha/tasa
    superior coincidan con `providers[0]`. La frescura se calcula sobre la
    efectiva y **en días hábiles del calendario del proveedor**, no en naturales:
    en naturales, cualquier lunes es un dato de tres días y cualquier puente un
    falso «dato rancio».
-6. Añadir `_ingested_at`, `_source_url`, `_source_hash`, `_pipeline_version` y
+7. Añadir `_ingested_at`, `_source_url`, `_source_hash`, `_pipeline_version` y
    `policy_version`.
-7. Validar con `TiposCambioBronze` (Pandera, `strict=True`). En JSON la tasa se
+8. Validar con `TiposCambioBronze` (Pandera, `strict=True`). En JSON la tasa se
    parsea como texto/`Decimal`; en Parquet se escribe como decimal nativo y
    `policy_version` como entero.
-8. Escribir a `.tmp` y renombrar.
+9. Escribir a `.tmp`, releer/reconciliar y renombrar.
 
 **Falla si:**
 
@@ -142,8 +146,11 @@ el **destino analítico** de la fila.
 > cobertura por rango, fecha efectiva, atribución y antigüedad,
 > no solo HTTP 200 y forma del JSON.
 
-**Backfill:** la misma función, con `modo=BACKFILL` y el rango pedido, particiona
-por fecha efectiva y proveedor. Antes del backfill completo se mide solapamiento y cobertura de cada
+**Backfill:** la misma función, con `modo=BACKFILL`, final explícito y bloques de
+366 días, particiona por fecha efectiva y proveedor. El endpoint filtrado y
+expandido tiene límites distintos del blended, y los bloques anuales permiten
+reanudar sin repetir toda la historia. Antes del backfill completo se mide
+solapamiento y cobertura de cada
 serie. Nunca se encadena ECB histórico con blended reciente como si fuese una
 sola serie.
 

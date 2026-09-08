@@ -1,0 +1,44 @@
+# Controles operativos del pipeline local. No contiene secretos.
+version: 1
+entorno: dev
+
+frankfurter:
+  base_url: https://api.frankfurter.dev/v2
+  uso_diario: INFORMATIONAL_REFERENCE
+  timeout_segundos:
+    conexion: 5
+    lectura: 30
+    escritura: 10
+    pool: 5
+  reintentos:
+    intentos_totales: 3
+    espera_inicial_segundos: 1
+    espera_maxima_segundos: 20
+    usar_retry_after: true
+    # Solo se reintentan fallos transitorios; 4xx (salvo 429), esquema y
+    # política fallan inmediatamente para no martillear una petición incorrecta.
+    estados_http: [429, 500, 502, 503, 504]
+  concurrencia_maxima: 1
+  backfill:
+    desde: 2019-01-01
+    # El final siempre lo proporciona la ejecución: no usar "hoy" implícito.
+    dias_por_bloque: 366
+    reanudar_desde_manifiesto: true
+    aceptar_fila_contexto_anterior: true
+
+rutas:
+  raw: data/raw
+  bronze: data/bronze
+  manifests: data/manifests
+  quarantine: data/quarantine
+  logs: data/logs
+
+publicacion:
+  una_particion_un_fichero: true
+  conservar_raw_en_fallo: true
+  sobrescribir_bronze_solo_tras_validar: true
+
+programacion:
+  # Se activa después de dos ejecuciones manuales correctas y una reejecución
+  # idempotente. No automatizamos un flujo que todavía no hemos observado.
+  habilitada: false

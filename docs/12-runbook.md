@@ -208,12 +208,18 @@ capa entera:
 
 | Métrica | Aviso | Error |
 |---|---|---|
-| Antigüedad de tipos de cambio | > 26 h | > 48 h |
+| Antigüedad FX | 1 día hábil por encima de lo habitual | supera `antiguedad_maxima_dias_habiles` de su proveedor |
 | Antigüedad de FRONTUR | > 45 días | > 75 días *(el retraso normal es ~34 d)* |
-| Filas del día vs media 28 d | ±30 % | ±50 % |
+| Filas del día vs media 28 d | métrica hasta tener 28 ejecuciones sanas | umbral perfilado por fuente; nunca uno inventado global |
 | Tests de dbt fallando | ≥ 1 | ≥ 3 |
 | Desviación de reconciliación (p95) | > 8 % | > 15 % |
-| Cobertura empírica del p90 | fuera de [85 %, 95 %] | fuera de [80 %, 98 %] |
+| Cobertura de forecast | intervalo alcanzable/PIT fuera de calibración | umbral fijado después del backtest, por horizonte |
+
+Los umbrales de horas anteriores contradecían la política de días hábiles y
+disparaban falsos incidentes en puentes. Los porcentajes globales de volumen y
+cobertura también eran prematuros: se perfilan antes de bloquear una ejecución.
+El contrato de prearranque y recuperación está en
+[`21-prearranque-operativo.md`](21-prearranque-operativo.md).
 
 ## 6. Convenciones de logging
 

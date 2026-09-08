@@ -180,6 +180,7 @@ def ajustar_ipf(
 | 005 | [Integrar cadena, CI y escritura atómica](005-integrar-cadena-ci-y-escritura-atomica.md) | 1 | 2026-08-25 |
 | 006 | [Cerrar la auditoría: dos modos, días hábiles y un plan realista](006-cerrar-la-auditoria.md) | 1 | 2026-08-27 |
 | 007 | [Revalidar granos y cerrar la limpieza](007-revalidar-granos-y-limpieza.md) | 1 | 2026-09-05 |
+| 008 | [Preparar la operación antes de descargar](008-preparar-la-operacion.md) | 1 | 2026-09-08 |
 
 *(se va rellenando)*
 

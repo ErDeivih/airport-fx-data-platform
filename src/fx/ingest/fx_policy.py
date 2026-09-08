@@ -93,6 +93,7 @@ class FuenteDivisa:
 
     divisa: str
     proveedor: str
+    proveedor_nombre: str
     rate_type: str
     reference_family: str
     usos_permitidos: frozenset[str]
@@ -181,6 +182,9 @@ def cargar_politica(cfg: Mapping[str, Any]) -> PoliticaFx:
 
         _rechazar_claves_desconocidas(detalle, CLAVES_DIVISA_APROBADA, f"{codigo}")
         proveedor = _texto_obligatorio(detalle.get("proveedor"), f"{codigo}.proveedor")
+        proveedor_nombre = _texto_obligatorio(
+            detalle.get("proveedor_nombre"), f"{codigo}.proveedor_nombre"
+        )
         rate_type = _texto_obligatorio(detalle.get("rate_type"), f"{codigo}.rate_type")
         familia = _texto_obligatorio(detalle.get("reference_family"), f"{codigo}.reference_family")
         usos = _conjunto_texto(detalle.get("usos_permitidos"), f"{codigo}.usos_permitidos")
@@ -201,6 +205,7 @@ def cargar_politica(cfg: Mapping[str, Any]) -> PoliticaFx:
         fuentes[codigo] = FuenteDivisa(
             divisa=codigo,
             proveedor=proveedor,
+            proveedor_nombre=proveedor_nombre,
             rate_type=rate_type,
             reference_family=familia,
             usos_permitidos=frozenset(usos),

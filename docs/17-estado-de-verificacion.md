@@ -244,6 +244,9 @@ protección/ruleset del repositorio, decisión separada de permisos y flujo Git.
 | C47 | Custodia se acumulaba una vez por evento | Se integra por tiempo entre eventos | Alta |
 | C48 | Semilla diaria contradecía ruido autocorrelado | El ruido se genera y versiona por mes | Alta |
 | C49 | MASE/cobertura podían bloquear series discretas degeneradas | Denominador cero y cobertura alcanzable tienen tratamiento explícito | Media |
+| C50 | Un rango iniciado en festivo devuelve una fila anterior y el guardián la rechazaba | Raw la conserva; se recorta una sola fecha de contexto antes de validar/publicar bronze | Alta |
+| C51 | `currencies` de ECB incluye MAD, pero su cobertura efectiva termina en 2020 | Catálogo y cobertura real se validan por separado; BAM continúa aprobado para MAD | Alta |
+| C52 | El runbook medía frescura en horas y usaba umbrales globales no perfilados | Días hábiles por proveedor; volumen/cobertura solo bloquean tras perfilado | Alta |
 
 Estas correcciones no invalidan el normalizador, la política, la E/S atómica ni
 los tests de OP-01. Sí cambian contratos futuros de EGATUR, ETR, AENA e IPF.
