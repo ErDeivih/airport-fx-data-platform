@@ -1,7 +1,9 @@
 # 008 — Preparar la operación antes de descargar
 
-**Fecha:** 8 de septiembre de 2026  
-**Fase:** 1 · OP-01  
+**Fecha:** 8 de septiembre de 2026
+
+**Fase:** 1 · OP-01
+
 **Tiempo:** no medido (fallo de proceso; iniciar cronómetro en la siguiente sesión)
 
 ## 1. Objetivo
