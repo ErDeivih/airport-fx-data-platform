@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -25,8 +26,25 @@ from fx.ops import configurar_logs, leer_salud
 
 LOG = logging.getLogger(__name__)
 
-RAIZ_REPO = Path(__file__).resolve().parents[2]
 FECHA_EJEMPLO = date(2026, 8, 14)
+
+
+def raiz_repo() -> Path:
+    """Localiza la raíz del repo (config/ y datos-ejemplo/).
+
+    Orden: variable FX_REPO_ROOT, directorio de trabajo, ubicación del
+    paquete. Así el binario instalado en Docker (WORKDIR /app) y el uso
+    local desde la raíz funcionan sin rutas quemadas.
+    """
+    candidatas = []
+    if os.environ.get("FX_REPO_ROOT"):
+        candidatas.append(Path(os.environ["FX_REPO_ROOT"]))
+    candidatas.append(Path.cwd())
+    candidatas.append(Path(__file__).resolve().parents[2])
+    for candidata in candidatas:
+        if (candidata / "config" / "fx_sources.yml").is_file():
+            return candidata
+    return Path.cwd()
 
 
 def descargador_ejemplo(directorio: Path):
@@ -44,8 +62,9 @@ def descargador_ejemplo(directorio: Path):
 
 def comando_ingesta(args: argparse.Namespace) -> int:
     configurar_logs()
+    raiz = raiz_repo()
     raiz_datos = Path(args.raiz_datos)
-    politica = leer_politica(RAIZ_REPO / "config" / "fx_sources.yml")
+    politica = leer_politica(raiz / "config" / "fx_sources.yml")
     config = ConfigCarga(
         raiz_datos=raiz_datos,
         base_url=args.base_url,
@@ -56,7 +75,7 @@ def comando_ingesta(args: argparse.Namespace) -> int:
     if args.ejemplo and args.vivo:
         print("Elige --ejemplo o --vivo, no ambos.", file=sys.stderr)
         return 2
-    descargador = descargador_ejemplo(RAIZ_REPO / "datos-ejemplo") if args.ejemplo else None
+    descargador = descargador_ejemplo(raiz / "datos-ejemplo") if args.ejemplo else None
     if args.fecha:
         fechas = [date.fromisoformat(args.fecha)]
     else:
@@ -115,8 +134,11 @@ def construir_parser() -> argparse.ArgumentParser:
     ingesta.add_argument(
         "--vivo", action="store_true", help="Descargar de Frankfurter (requiere red)."
     )
-    ingesta.add_argument("--raiz-datos", default="data")
-    ingesta.add_argument("--base-url", default=http_client.URL_POR_DEFECTO)
+    ingesta.add_argument("--raiz-datos", default=os.environ.get("FX_DATA_ROOT", "data"))
+    ingesta.add_argument(
+        "--base-url",
+        default=os.environ.get("FX_FRANKFURTER_URL", http_client.URL_POR_DEFECTO),
+    )
     ingesta.add_argument("--uso", default="INFORMATIONAL_REFERENCE")
     ingesta.add_argument("--timeout-s", type=float, default=30.0)
     ingesta.add_argument("--reintentos", type=int, default=3)
