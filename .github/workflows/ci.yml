@@ -37,6 +37,9 @@ jobs:
       - name: Ejecutar tests
         run: uv run --frozen pytest -q
 
+      - name: Ensayar incidentes
+        run: uv run --frozen python -X utf8 scripts/ensayar_incidentes.py --todos
+
       - name: Validar diseño numérico
         run: uv run --frozen --group design python -X utf8 scripts/validar_diseno.py
 
@@ -76,3 +79,66 @@ jobs:
               raise SystemExit(f"Artefactos locales versionados: {prohibidas}")
           print("Sin .env privados, Parquet, DuckDB ni PBIX versionados.")
           PY
+
+  contrato:
+    name: Contrato con Frankfurter en vivo
+    runs-on: ubuntu-latest
+    steps:
+      # Acciones fijadas por SHA: actualizar el comentario y el SHA juntos.
+      - name: Descargar repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Instalar uv y Python
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.1"
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Sincronizar entorno bloqueado
+        run: uv sync --frozen --group dev --group design
+
+      - name: Probar la cadena contra la API real
+        run: uv run --frozen pytest tests/contract -q
+        env:
+          FX_CONTRACT_VIVO: "1"
+
+  imagen:
+    name: Construir imagen Docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Construir imagen
+        run: docker build -t airport-fx:${{ github.sha }} .
+
+      - name: Arrancar la ingesta de ejemplo
+        run: |
+          docker run --rm -v "${{ github.workspace }}/data:/app/data" \
+            airport-fx:${{ github.sha }} \
+            fx ingesta --ejemplo
+          test -f data/estado/salud.json
+          docker run --rm -v "${{ github.workspace }}/data:/app/data" \
+            --entrypoint fx airport-fx:${{ github.sha }} salud --raiz-datos /app/data
+
+  seguridad:
+    name: Escaneo de vulnerabilidades (gratuito)
+    runs-on: ubuntu-latest
+    steps:
+      # Acciones fijadas por SHA: actualizar el comentario y el SHA juntos.
+      - name: Descargar repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Instalar uv y Python
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.1"
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Sincronizar entorno bloqueado
+        run: uv sync --frozen --group dev --group design
+
+      - name: Escanear dependencias con pip-audit (base OSV, gratuita)
+        run: uv run --frozen pip-audit --cache-dir .pip-audit-cache
