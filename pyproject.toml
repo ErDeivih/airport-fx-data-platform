@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "PyYAML>=6.0,<7",
+    "polars>=1.44,<2",
 ]
 
 [build-system]
@@ -20,11 +21,13 @@ dev = [
 design = [
     "duckdb>=1.5,<2",
     "numpy>=2.5,<3",
-    "polars>=1.44,<2",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fx"]
+
+[project.scripts]
+fx = "fx.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

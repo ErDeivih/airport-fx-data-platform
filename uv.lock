@@ -31,6 +31,7 @@ name = "fx-aeropuertos"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "polars" },
     { name = "pyyaml" },
 ]
 
@@ -38,7 +39,6 @@ dependencies = [
 design = [
     { name = "duckdb" },
     { name = "numpy" },
-    { name = "polars" },
 ]
 dev = [
     { name = "pytest" },
@@ -46,13 +46,15 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyyaml", specifier = ">=6.0,<7" }]
+requires-dist = [
+    { name = "polars", specifier = ">=1.44,<2" },
+    { name = "pyyaml", specifier = ">=6.0,<7" },
+]
 
 [package.metadata.requires-dev]
 design = [
     { name = "duckdb", specifier = ">=1.5,<2" },
     { name = "numpy", specifier = ">=2.5,<3" },
-    { name = "polars", specifier = ">=1.44,<2" },
 ]
 dev = [
     { name = "pytest", specifier = ">=8.3,<9" },

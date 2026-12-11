@@ -1,0 +1,93 @@
+[
+  {
+    "date": "2026-08-14",
+    "base": "EUR",
+    "quote": "CHF",
+    "rate": 0.939,
+    "providers": [
+      {
+        "key": "ECB",
+        "date": "2026-08-14",
+        "rate": 0.939
+      }
+    ]
+  },
+  {
+    "date": "2026-08-14",
+    "base": "EUR",
+    "quote": "GBP",
+    "rate": 0.8545,
+    "providers": [
+      {
+        "key": "ECB",
+        "date": "2026-08-14",
+        "rate": 0.8545
+      }
+    ]
+  },
+  {
+    "date": "2026-08-14",
+    "base": "EUR",
+    "quote": "JPY",
+    "rate": 183.93,
+    "providers": [
+      {
+        "key": "ECB",
+        "date": "2026-08-14",
+        "rate": 183.93
+      }
+    ]
+  },
+  {
+    "date": "2026-08-14",
+    "base": "EUR",
+    "quote": "SEK",
+    "rate": 10.999,
+    "providers": [
+      {
+        "key": "ECB",
+        "date": "2026-08-14",
+        "rate": 10.999
+      }
+    ]
+  },
+  {
+    "date": "2026-08-14",
+    "base": "EUR",
+    "quote": "THB",
+    "rate": 38.316,
+    "providers": [
+      {
+        "key": "ECB",
+        "date": "2026-08-14",
+        "rate": 38.316
+      }
+    ]
+  },
+  {
+    "date": "2026-08-14",
+    "base": "EUR",
+    "quote": "TRY",
+    "rate": 55.3879,
+    "providers": [
+      {
+        "key": "ECB",
+        "date": "2026-08-14",
+        "rate": 55.3879
+      }
+    ]
+  },
+  {
+    "date": "2026-08-14",
+    "base": "EUR",
+    "quote": "USD",
+    "rate": 1.1567,
+    "providers": [
+      {
+        "key": "ECB",
+        "date": "2026-08-14",
+        "rate": 1.1567
+      }
+    ]
+  }
+]
