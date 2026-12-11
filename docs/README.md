@@ -30,6 +30,7 @@ primera vez.
 | — | [`scripts/validar_diseno.py`](../scripts/validar_diseno.py) | **Validación ejecutable**: 23 comprobaciones sobre idempotencia, IPF, particionado, newsvendor y reproducibilidad | Ejecútalo el día 1 |
 | — | [`scripts/validar_documentacion.py`](../scripts/validar_documentacion.py) | Enlaces, numeración y contradicciones críticas de la documentación | Después de cambiar cualquier Markdown |
 | — | [Bitácora](bitacora/README.md) | Cómo se construye el proyecto sesión a sesión, y la convención de comentado | Continuamente |
+| — | [Runbooks de incidentes](runbooks/README.md) | RB-01 fuente caída, RB-02 dato corrupto, RB-03 corte a mitad de escritura, con drills ejecutables | En operación |
 
 ---
 

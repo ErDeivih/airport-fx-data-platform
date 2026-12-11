@@ -1,8 +1,9 @@
 # Estado del proyecto
 
-**Actualizado:** 25 de agosto de 2026
+**Actualizado:** 11 de diciembre de 2026 (rama `recuperacion-devops`)
 
-**Fase:** Fase 1 iniciada; normalización y guardián semántico de OP-01 ejecutables
+**Fase:** Fase 1, OP-01 cerrable como plataforma operable: ingesta real,
+idempotente y observable, con incidentes ensayados
 
 Este archivo es la instantánea única del estado real. Los documentos de `docs/`
 describen tanto decisiones cerradas como artefactos futuros. Si una ruta figura
@@ -20,9 +21,12 @@ implementada.
 | Itinerario profesional y arnés de IA | ✅ Documentado | `docs/18`–`19` |
 | Prueba de concepto del diseño | ✅ Existe | `scripts/validar_diseno.py` |
 | Validador de documentación | ✅ Existe | `scripts/validar_documentacion.py` |
-| Paquete Python `src/fx/` | ✅ Mínimo ejecutable | Normalizador + política FX + E/S atómica independiente del formato |
+| Paquete Python `src/fx/` | ✅ Operable | Cliente HTTP + carga idempotente Parquet + CLI + logs JSON + salud |
+| Arranque reproducible | ✅ Docker + ejemplo | `docker compose up --build`; instantánea real 2026-08-14 en `datos-ejemplo/` |
+| Incidentes ensayados | ✅ D1–D3 con runbooks | Fuente caída, dato corrupto, corte a mitad; tiempos en `docs/runbooks/` |
+| CI | ✅ 4 trabajos | Puertas + contrato vivo + build Docker + `pip-audit` |
 | Proyecto dbt `transform/` | ❌ No existe todavía | Fase 2 |
-| Tests de producto `tests/` | ✅ 47 tests | Unitarios + integración completa de OP-01 + E/S atómica |
+| Tests de producto `tests/` | ✅ 63 tests + 1 contrato vivo | Unitarios + integración OP-01 + idempotencia + incidentes + E/S atómica |
 | Power BI/PBIP | ❌ No existe todavía | Fase 4 |
 | Configuración y entorno bloqueado | ✅ Mínimo | `pyproject.toml`, `uv.lock`, `.python-version`, `config/fx_sources.yml` |
 | CI | ✅ GitHub Actions | Mismas puertas locales, lock congelado y control de artefactos |
@@ -72,12 +76,10 @@ dbt y el resto del esqueleto externo no se dan por entregados.
 
 ## 4. Pendientes antes de completar OP-01
 
-El entorno ya arranca. Queda:
+El entorno ya arranca y OP-01 carga de verdad. Queda:
 
-- implementar cliente HTTP sobre el normalizador ya probado;
-- guardar un snapshot de `/v2/providers` para enriquecer `rate_type`;
-- añadir la prueba de contrato de red (las cuatro fixtures críticas ya existen);
-- conectar la escritura Parquet con la primitiva atómica ya probada;
+- guardar un snapshot versionado de `/v2/providers` para enriquecer
+  `rate_type` (el contrato vivo y el modo ejemplo ya funcionan);
 - obtener un XLS real de AENA y verificar su estructura;
 - descubrir y congelar los ids, variables y unidades reales de
   FRONTUR/EGATUR y ETR/FAMILITUR;
@@ -137,6 +139,7 @@ reconciliación a medida que se implemente cada fase.
 
 ## 8. Verificación de esta instantánea
 
-Entorno reproducido con Python 3.12 y `uv.lock`. Resultado actual: **47 tests de
-producto**, `ruff` limpio, documentación válida y prueba numérica de diseño
-**23/23**. HTTP y persistencia todavía no están implementados.
+Entorno reproducido con Python 3.12 y `uv.lock`. Resultado actual: **63 tests
+de producto** (+1 contrato vivo con red), `ruff` limpio, documentación
+válida y prueba numérica de diseño **23/23**. HTTP, persistencia Parquet,
+CLI, salud y drills implementados y verificados el 2026-12-11.
