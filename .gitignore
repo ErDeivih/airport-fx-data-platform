@@ -1,5 +1,6 @@
 # Entorno y cachés Python
 .venv/
+pytest-of-David/
 __pycache__/
 *.py[cod]
 .pytest_cache/

@@ -36,9 +36,7 @@ def test_cadena_viva_ecb_gbp():
         proveedor="ECB",
     )
     payload = http_client.descargar_tasas(url, reintentos=3)
-    rate_types = {
-        fuente.proveedor: fuente.rate_type for fuente in politica.fuentes.values()
-    }
+    rate_types = {fuente.proveedor: fuente.rate_type for fuente in politica.fuentes.values()}
     filas = normalizar_respuesta_filtrada(
         payload,
         fecha_solicitada=fecha,
