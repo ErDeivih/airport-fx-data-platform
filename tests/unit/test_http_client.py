@@ -81,6 +81,20 @@ def test_http_no_2xx_es_error_tecnico_no_de_esquema(monkeypatch):
         http_client.descargar_tasas("https://x", reintentos=1)
 
 
+def test_un_503_real_se_reintenta_como_fallo_tecnico(monkeypatch):
+    # urllib no devuelve el 503: lo eleva como HTTPError, que es URLError,
+    # así que el cliente lo reintenta igual que una red caída (medido en D1).
+    import io as _io
+
+    error_503 = urllib.error.HTTPError(
+        "https://x", 503, "fuera de servicio", {}, _io.BytesIO(b"fuera")
+    )
+    cuerpo = json.dumps([{"date": "2026-08-14"}]).encode()
+    llamadas = _parche_urlopen(monkeypatch, [error_503, error_503, _Respuesta(200, cuerpo)])
+    assert http_client.descargar_tasas("https://x", reintentos=3) == [{"date": "2026-08-14"}]
+    assert llamadas["n"] == 3
+
+
 def test_respuesta_no_json_es_error_tecnico(monkeypatch):
     _parche_urlopen(monkeypatch, [_Respuesta(200, b"<html>no soy json")])
     with pytest.raises(FuenteNoDisponibleError, match="no JSON"):
