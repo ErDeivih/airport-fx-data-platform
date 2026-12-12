@@ -64,9 +64,12 @@ With network and fresh data: `uv run fx ingesta --vivo --fecha 2026-08-14`.
 
 | ID | Scenario | Measured outcome |
 |---|---|---|
-| D1 | Source down (network/timeout/5xx) | Health `degradado`, bronze untouched, back to `ok` in 0.02 s |
+| D1 | Source down (network/timeout/5xx) | Health `degradado`, bronze untouched, back to `ok` on rerun |
 | D2 | 200 OK with a missing currency | Loud failure, no partial partition, 9 rows after recovery |
-| D3 | Process killed mid-write | Previous file intact, no `*.tmp` left, back to `ok` in 0.06 s |
+| D3 | Exception mid-write | Previous file intact, no `*.tmp` left, back to `ok` on rerun |
+
+Recovery times on the 9-row snapshot are tenths of a second and vary
+by machine; with real days of lag, add the backfill (see runbooks).
 
 ```powershell
 uv run python -X utf8 scripts/ensayar_incidentes.py --todos
@@ -79,7 +82,8 @@ Runbooks: [`docs/runbooks/`](docs/runbooks/) (symptom → diagnosis → recovery
 ```powershell
 uv run ruff format --check .
 uv run ruff check .
-uv run pytest -q                                    # 63 tests + 1 live contract (with network)
+uv run pytest -q                                    # 63 tests (+2 regression); live contract separately:
+$env:FX_CONTRACT_VIVO = "1"; uv run pytest tests/contract -q
 uv run --group design python -X utf8 scripts/validar_diseno.py
 uv run python -X utf8 scripts/validar_documentacion.py
 uv run pip-audit --cache-dir .pip-audit-cache      # no known vulnerabilities

@@ -82,6 +82,26 @@ def _leer_manifiesto(particion: Path) -> dict[str, Any] | None:
         return None
 
 
+def _particion_intacta(particion: Path) -> bool:
+    """True si el parquet y el crudo existen y el parquet no está truncado.
+
+    La huella del manifiesto no basta para reutilizar: si el parquet se
+    borró o se truncó por fuera de la carga, reutilizar daría por buena
+    una partición ilegible y la salud quedaría en ``ok`` sin datos.
+    """
+    parquet = particion / "data.parquet"
+    if not parquet.is_file() or not (particion / "crudo.json").is_file():
+        return False
+    try:
+        with parquet.open("rb") as fichero:
+            cabecera = fichero.read(4)
+            fichero.seek(-4, 2)
+            pie = fichero.read(4)
+    except OSError:
+        return False
+    return cabecera == b"PAR1" and pie == b"PAR1"
+
+
 def publicar_particion(
     particion: Path,
     *,
@@ -96,7 +116,11 @@ def publicar_particion(
     """
     huella = huella_logica(filas)
     anterior = _leer_manifiesto(particion)
-    if anterior is not None and anterior.get("huella_logica") == huella:
+    if (
+        anterior is not None
+        and anterior.get("huella_logica") == huella
+        and _particion_intacta(particion)
+    ):
         LOG.info(
             "carga.particion_reutilizada",
             extra={"particion": str(particion), "filas": len(filas)},

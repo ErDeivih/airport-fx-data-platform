@@ -145,7 +145,7 @@ def construir_parser() -> argparse.ArgumentParser:
     ingesta.set_defaults(funcion=comando_ingesta)
 
     salud = sub.add_parser("salud", help="Mostrar el último estado de salud.")
-    salud.add_argument("--raiz-datos", default="data")
+    salud.add_argument("--raiz-datos", default=os.environ.get("FX_DATA_ROOT", "data"))
     salud.set_defaults(funcion=comando_salud)
     return parser
 

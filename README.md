@@ -70,9 +70,13 @@ Con red y datos frescos: `uv run fx ingesta --vivo --fecha 2026-08-14`.
 
 | ID | Escenario | Resultado medido |
 |---|---|---|
-| D1 | Fuente caída (red/timeout/5xx) | Salud `degradado`, bronze intacto, vuelta a `ok` en 0,02 s |
+| D1 | Fuente caída (red/timeout/5xx) | Salud `degradado`, bronze intacto, vuelta a `ok` al reejecutar |
 | D2 | 200 OK con una divisa ausente | Fallo ruidoso, sin partición parcial, 9 filas al recuperar |
-| D3 | Proceso muerto a mitad de escritura | Fichero anterior intacto, sin `*.tmp`, vuelta a `ok` en 0,06 s |
+| D3 | Excepción a mitad de escritura | Fichero anterior intacto, sin `*.tmp`, vuelta a `ok` al reejecutar |
+
+Los tiempos de recuperación sobre la instantánea de 9 filas son de
+décimas de segundo y varían por máquina; con días de atraso real,
+súmese el backfill (ver runbooks).
 
 ```powershell
 uv run python -X utf8 scripts/ensayar_incidentes.py --todos
@@ -85,7 +89,8 @@ Runbooks: [`docs/runbooks/`](docs/runbooks/) (síntoma → diagnóstico → recu
 ```powershell
 uv run ruff format --check .
 uv run ruff check .
-uv run pytest -q                                    # 63 tests + 1 contrato (con red)
+uv run pytest -q                                    # 63 tests (+2 de regresión); el contrato vivo va aparte:
+$env:FX_CONTRACT_VIVO = "1"; uv run pytest tests/contract -q
 uv run --group design python -X utf8 scripts/validar_diseno.py
 uv run python -X utf8 scripts/validar_documentacion.py
 uv run pip-audit --cache-dir .pip-audit-cache      # sin vulnerabilidades conocidas

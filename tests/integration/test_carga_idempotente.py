@@ -85,6 +85,46 @@ def test_no_hay_duplicados_ni_filas_fantasma(tmp_path):
     assert filas["quote"].n_unique() == 9
 
 
+def _parquet_ecb(tmp_path) -> Path:
+    return (
+        tmp_path
+        / "data"
+        / "bronze"
+        / "tipos_cambio"
+        / "provider=ECB"
+        / "fecha_efectiva=2026-08-14"
+        / "data.parquet"
+    )
+
+
+def test_reejecutar_restaura_un_parquet_borrado(tmp_path):
+    """La huella sola no basta: sin parquet en disco no hay reutilización."""
+    politica = leer_politica(RAIZ / "config" / "fx_sources.yml")
+    ejecutar_carga(politica, _config(tmp_path), date(2026, 8, 14), descargador=descargador_ejemplo)
+    _parquet_ecb(tmp_path).unlink()
+
+    segunda = ejecutar_carga(
+        politica, _config(tmp_path), date(2026, 8, 14), descargador=descargador_ejemplo
+    )
+
+    assert segunda.fallos == []
+    assert pl.read_parquet(_parquet_ecb(tmp_path)).height == 7
+
+
+def test_reejecutar_restaura_un_parquet_truncado(tmp_path):
+    politica = leer_politica(RAIZ / "config" / "fx_sources.yml")
+    ejecutar_carga(politica, _config(tmp_path), date(2026, 8, 14), descargador=descargador_ejemplo)
+    parquet = _parquet_ecb(tmp_path)
+    parquet.write_bytes(parquet.read_bytes()[:20])
+
+    segunda = ejecutar_carga(
+        politica, _config(tmp_path), date(2026, 8, 14), descargador=descargador_ejemplo
+    )
+
+    assert segunda.fallos == []
+    assert pl.read_parquet(parquet).height == 7
+
+
 def test_la_huella_cambia_si_cambia_el_dato():
     filas_a = [
         {"quote": "GBP", "fecha_efectiva": "2026-08-14", "rate": "0.85"},
