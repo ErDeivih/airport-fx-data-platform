@@ -1,0 +1,37 @@
+name: Vigilancia diaria de la ingesta
+
+# Alerta mínima (P1.7 de la revisión): una vez al día ingiere ayer en vivo
+# y grita si la salud no es ok o si la última carga tiene más de 26 h.
+# Sin esto, "observable" sería solo "hay un fichero".
+on:
+  schedule:
+    # 06:10 UTC: después del cierre de Fráncfort del día anterior.
+    - cron: "10 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vigilar:
+    name: Ingesta diaria y puerta de frescura
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Instalar uv y Python
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.1"
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Sincronizar entorno bloqueado
+        run: uv sync --frozen --group dev
+
+      - name: Ingerir el día anterior en vivo
+        run: uv run --frozen fx ingesta --vivo --fecha $(date -u -d "yesterday" +%F)
+
+      - name: Exigir salud ok y fresca (máx. 26 h)
+        run: uv run --frozen fx salud --max-antiguedad-h 26
