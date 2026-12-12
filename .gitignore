@@ -1,5 +1,6 @@
 # Entorno y cachés Python
 .venv/
+pytest-of-David/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -15,9 +16,17 @@ data/*
 !data/seeds/
 data/seeds/*
 !data/seeds/**
+.data-*/
+backfill-*.log
+backfill-*.txt
+kill-*.log
+kill-*.txt
+d1-salida.txt
+d3-salida.txt
 
 # Herramientas y artefactos
 *.duckdb
+.pip-audit-cache/
 target/
 dbt_packages/
 logs/

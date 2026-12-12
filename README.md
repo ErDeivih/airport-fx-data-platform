@@ -1,155 +1,136 @@
-# fx-aeropuertos — Flujos y tesorería de divisa en aeropuertos españoles
+# airport-fx · Plataforma de datos recuperable
 
-Plataforma de datos end-to-end que reconstruye, con fuentes públicas, el problema
-central de una operadora de cambio de divisa en aeropuertos: **cuánto efectivo de
-cada moneda debe haber mañana en cada oficina**.
+**Problema:** ¿cuánto efectivo de cada moneda debe haber mañana en cada
+oficina de cambio de un aeropuerto? Este repo responde con una plataforma
+de datos que, sobre todo, **se puede romper y recuperar**: reejecuciones
+idempotentes, escrituras atómicas, fallos ruidosos y tres incidentes
+ensayados con tiempos medidos.
 
-El inventario es bidireccional: `VENTA_DIVISA` es la venta de moneda extranjera
-por la oficina a quien sale de España y reduce ese stock; `COMPRA_DIVISA` es la
-compra de moneda extranjera a quien llega y lo repone mientras consume euros.
-Ambos flujos se modelan, pronostican y validan por separado.
+[English version](README.en.md) · Estado real: [`ESTADO-DEL-PROYECTO.md`](ESTADO-DEL-PROYECTO.md)
 
----
+## Arquitectura (lo que funciona hoy)
 
-## El titular
+El inventario es bidireccional: `VENTA_DIVISA` es la venta de moneda
+extranjera por la oficina a quien sale de España y reduce ese stock;
+`COMPRA_DIVISA` es la compra a quien llega y lo repone. Los flujos se
+modelan por separado y se reconcilian después; el ancla de la compra es
+FRONTUR/EGATUR y el de la venta, ETR/FAMILITUR.
 
-> Una política de inventario basada en el **cuantil elegido por costes y nivel
-> de servicio** reduce el efectivo inmovilizado un **X %** manteniendo una tasa
-> de demanda atendida del **Y %**, frente a la política heurística de "3 semanas
-> de demanda media".
+```mermaid
+flowchart LR
+    subgraph fuentes[Fuentes públicas]
+        F[Frankfurter v2<br/>ECB · BAM · CBE]
+    end
+    subgraph ingesta[OP-01 · Ingesta]
+        H[Cliente HTTP<br/>timeout + reintentos] --> N[Normalizador<br/>fecha solicitada vs efectiva]
+        N --> P[Política FX v1<br/>cobertura exacta, sin blended]
+    end
+    subgraph bronze[bronze/]
+        PQ[data.parquet<br/>por provider y fecha efectiva]
+        CR[crudo.json]
+        MA[_manifiesto.json<br/>huella SHA-256]
+    end
+    subgraph ops[Operación]
+        S[estado/salud.json<br/>ok · degradado · error]
+        L[logs JSON<br/>métricas por grupo]
+        D[drills D1·D2·D3]
+    end
+    F --> H
+    P --> PQ
+    P --> CR
+    P --> MA
+    PQ --> S
+    MA --> D
+```
 
-*(X, Y y el cuantil se rellenan al terminar la extensión de forecasting. `p90`
-es un escenario de diseño, no un resultado decidido de antemano.)*
+Cada par (proveedor, fecha efectiva) se publica con `os.replace` atómico:
+o aparece la partición completa o sigue la anterior. El manifiesto guarda
+la huella lógica del contenido; reejecutar la misma carga reutiliza la
+partición sin duplicar una sola fila.
 
----
+## Arranque en un comando
 
-## Qué hay aquí
+```powershell
+docker compose up --build
+```
 
-| Capa | Qué demuestra | Estado |
-|---|---|---|
-| **Ingesta + pipeline** | Data engineering: idempotencia, particionado, backfill, tests de calidad, orquestación | 🟨 Normalización, política, E/S atómica y CI; HTTP/bronze pendientes |
-| **IPF + simulador calibrado** | Criterio: reconstruir una conjunta desde marginales y generar datos transaccionales válidos | ⬜ |
-| **Modelo dimensional + Power BI** | Analytics: esquema en estrella, DAX, comunicación | ⬜ |
-| **Forecast por cuantiles + newsvendor** | Data science: decisión bajo incertidumbre asimétrica, backtesting honesto | ⬜ |
-| **Detección AML** | Dominio regulado: desbalanceo extremo, grafos, explicabilidad | ⬜ |
-| **RAG normativo** | AI engineering: recuperación evaluada con métricas, no una demo | ⬜ |
-
-La guía de competencias y el orden recomendado para aprenderlas está en
-[`docs/18-itinerario-profesional-datos-e-ia.md`](docs/18-itinerario-profesional-datos-e-ia.md).
-
----
-
-## ⚠️ Honestidad sobre los datos (léelo antes que nada)
-
-Este proyecto combina **datos reales** y **datos sintéticos**, y la separación es
-explícita:
-
-- **Reales**: tipos de cambio institucionales obtenidos con Frankfurter v2
-  (**ECB cuando cubre; proveedor único aprobado por divisa exótica**), turistas por país de
-  residencia y por CCAA de destino (INE / FRONTUR), gasto por CCAA × país
-  (INE / EGATUR), viajes de residentes al extranjero (INE / ETR/FAMILITUR),
-  pasajeros por aeropuerto (AENA), calendario de festivos.
-- **Estimados**: la distribución de turistas por **país × aeropuerto** no existe
-  publicada. Se reconstruye con **IPF** anclando en las marginales oficiales.
-  Las marginales cuadran dentro de una tolerancia comprobada; la estructura interna es estimada y
-  sus tres supuestos están declarados en
-  [`docs/06-simulador.md §3.0`](docs/06-simulador.md#30-etapa-0--reconstrucción-de-la-conjunta-país--aeropuerto-ipf).
-- **Sintéticos**: las **transacciones individuales**. No existe ninguna fuente
-  pública de transacciones de cambio de divisa. Se generan con un simulador
-  calibrado contra los agregados oficiales anteriores y **validado**: al
-  reagregar las transacciones sintéticas a nivel mensual, deben reproducir las
-  cifras reales del INE dentro de una tolerancia declarada.
-  → Ver [`docs/06-simulador.md`](docs/06-simulador.md) y el notebook de validación.
-
-Ningún dato procede de ninguna empresa concreta. El proyecto modela el **problema
-genérico del sector** de cambio de divisa en aeropuertos.
-
----
-
-## Arranque real, hoy
-
-Lee primero [`ESTADO-DEL-PROYECTO.md`](ESTADO-DEL-PROYECTO.md). El entorno mínimo
-de OP-01 ya existe y se reproduce con:
+Carga la instantánea real de ejemplo (9 tipos de cambio del 2026-08-14,
+verificada contra la API en vivo) en `./data` y deja `estado/salud.json`
+en `ok`. Sin Docker:
 
 ```powershell
 uv sync --group dev --group design
-uv run ruff format --check .
-uv run ruff check .
-uv run pytest -q
-uv run python -X utf8 scripts/validar_documentacion.py
+uv run fx ingesta --ejemplo          # sin red; usa datos-ejemplo/
+uv run fx salud                      # muestra estado/salud.json
 ```
 
-La prueba numérica usa un grupo pequeño y bloqueado, separado de las
-dependencias del paquete:
+Con red y datos frescos: `uv run fx ingesta --vivo --fecha 2026-08-14`.
+
+Backfill de un año: `uv run fx ingesta --vivo --desde 2025-12-12 --hasta 2026-12-11`
+(~5 min a ~3,7 peticiones/s; 738 particiones, 2268 filas el 2026-12-12).
+
+## Incidentes ensayados
+
+| ID | Escenario | Resultado medido |
+|---|---|---|
+| D1 | Fuente caída (503, timeouts y lentitud contra servidor local) | Salud `error`, reintentos reales contados, bronze intacto verificado por lectura, vuelta a `ok` |
+| D2 | 200 OK con una divisa ausente | Fallo ruidoso, sin partición parcial, 9 filas al recuperar |
+| D3 | Kill real del proceso a mitad de escritura | Partición anterior intacta, marcador de carga sin terminar, `*.tmp` barridos al reejecutar, RPO 0 |
+
+Medido el 2026-12-12 en esta máquina: D1 degrada en ~9 s (503: 9
+peticiones = 3 grupos × 3 intentos con backoff; timeout: 6 peticiones)
+y vuelve a `ok` en ~0,02 s; D2 y D3 recuperan en centésimas (~0,02 s y
+~0,05 s kill→`ok` sobre 9 filas). Con volumen real manda la descarga:
+backfill de 365 días (738 particiones, 2268 filas) en ~5 min a
+~3,7 peticiones/s; reanudarlo tras matarlo a mitad tarda lo mismo y
+termina byte a byte idéntico (ver runbooks).
 
 ```powershell
+uv run python -X utf8 scripts/ensayar_incidentes.py --todos
+```
+
+Runbooks: [`docs/runbooks/`](docs/runbooks/) (síntoma → diagnóstico → recuperación).
+
+## Puertas de calidad
+
+```powershell
+uv run ruff format --check .
+uv run ruff check .
+uv run pytest -q                                    # 76 tests; el contrato vivo va aparte:
+$env:FX_CONTRACT_VIVO = "1"; uv run pytest tests/contract -q
 uv run --group design python -X utf8 scripts/validar_diseno.py
+uv run python -X utf8 scripts/validar_documentacion.py
+uv run pip-audit --cache-dir .pip-audit-cache      # sin vulnerabilidades conocidas
 ```
 
-## Arranque previsto tras crear el entorno de la Fase 1
+La CI (`.github/workflows/ci.yml`) añade a lo anterior el contrato contra
+la API real, el build Docker con ingesta de ejemplo y el escaneo. Una
+vigilancia diaria (`.github/workflows/vigilancia.yml`) reingiere ayer en
+vivo y exige salud `ok` con menos de 26 h (`fx salud --max-antiguedad-h 26`).
 
-```bash
-# 1. Entorno
-uv venv && source .venv/bin/activate     # o python -m venv .venv
-uv pip install -e ".[dev]"
+## ⚠️ Honestidad sobre los datos
 
-# 2. Backfill histórico (una vez; empieza con un alcance reducido)
-dagster asset materialize --select "bronze_*" -f src/fx/definitions.py \
-  --partition-range 2019-01-01...2026-08-19
+- **Reales**: tipos de cambio institucionales vía Frankfurter (ECB cuando cubre;
+  proveedor único aprobado por exótica). La instantánea de
+  `datos-ejemplo/` se descargó de la API en vivo el 2026-12-11.
+- **Estimados**: la conjunta país × aeropuerto se reconstruirá con IPF
+  (diseño en `docs/06-simulador.md`, no implementado).
+- **Sintéticos**: las transacciones individuales no existen en ninguna
+  fuente pública; se simularán y validarán (no implementado).
 
-# 3. Transformaciones + tests
-cd transform && dbt build
+Nada de este repo pertenece a ninguna empresa: modela el problema
+genérico del sector. Lo que está diseñado pero no implementado (dbt,
+Power BI, forecast, AML, RAG) está marcado como tal en
+[`ESTADO-DEL-PROYECTO.md`](ESTADO-DEL-PROYECTO.md): ningún stub se
+presenta como terminado.
 
-# 4. Simulador
-python -m fx.sim.generate --desde 2019-01-01 --hasta 2026-08-19
+## Dónde seguir
 
-# 5. Abrir el dashboard
-# powerbi/fx_aeropuertos.pbix → Actualizar
-```
-
-Detalle completo en [`docs/03-stack-y-entorno.md`](docs/03-stack-y-entorno.md) y
-[`docs/12-runbook.md`](docs/12-runbook.md).
-
----
-
-## Estado de verificación
-
-Antes de escribir código se auditaron las fuentes y afirmaciones del diseño. El
-detalle fechado, incluidos los errores corregidos y los supuestos que no pueden
-verificarse, está en
-[`docs/17-estado-de-verificacion.md`](docs/17-estado-de-verificacion.md).
-
-## Documentación
-
-Toda la doc vive en [`docs/`](docs/). Empieza por
-[`docs/README.md`](docs/README.md), que es el índice comentado.
-
-**Si solo vas a leer tres:** [`01-conceptos-fundamentales`](docs/01-conceptos-fundamentales.md)
-(el vocabulario), [`02-arquitectura`](docs/02-arquitectura.md) (el porqué de cada
-pieza) y [`11-roadmap`](docs/11-roadmap.md) (qué hacer el lunes por la mañana).
-
----
-
-## Estado real
-
-El repositorio está en **Fase 1, OP-01**. Ya contiene paquete Python mínimo,
-política versionada, fixtures reales mínimas y un normalizador estricto que
-separa fecha solicitada y efectiva y exige atribución expandida. Incluye una
-primitiva de escritura atómica y CI reproducible. Aún no
-realiza peticiones HTTP ni escribe bronze; tampoco existen dbt o Power BI. El
-siguiente incremento es guardar el snapshot del catálogo y construir el cliente
-HTTP sobre este contrato antes de persistir o hacer backfill.
-
-## Coste
-
-**0 € para el núcleo local.** La equivalencia con el stack cloud (S3, Glue,
-Athena, Redshift) está documentada pieza por pieza en
-[`docs/02-arquitectura.md`](docs/02-arquitectura.md#8-equivalencia-con-aws) sin
-necesidad de desplegar nada de pago. DeepSeek, APIs comerciales o una prueba en
-cloud son opcionales y requieren presupuesto y aprobación explícitos.
+- [`docs/`](docs/) — índice comentado; empieza por `00–02` y `11`.
+- [`docs/16-catalogo-operaciones.md`](docs/16-catalogo-operaciones.md) — OP-01 y el resto del sistema.
+- [`docs/runbooks/`](docs/runbooks/) — qué hacer cuando falla.
 
 ## Licencia
 
-MIT para el código. Los datos de origen conservan la licencia de sus fuentes
-(INE, AENA, SEGITTUR/Dataestur y los proveedores institucionales de
-Frankfurter) — ver [`docs/04-fuentes-de-datos.md`](docs/04-fuentes-de-datos.md).
+MIT para el código. Los datos conservan la licencia de sus fuentes
+(INE, AENA y proveedores institucionales de Frankfurter).

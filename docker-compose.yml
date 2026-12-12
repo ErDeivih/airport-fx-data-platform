@@ -1,0 +1,18 @@
+# Arranque reproducible de OP-01 en un comando:
+#   docker compose up --build
+# Carga la instantánea de ejemplo (sin red) en ./data y muestra la salud.
+# Con red y datos frescos:
+#   docker compose run --rm ingesta fx ingesta --vivo --fecha 2026-08-14
+name: airport-fx
+
+services:
+  ingesta:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      FX_DATA_ROOT: /app/data
+      FX_LOG_LEVEL: ${FX_LOG_LEVEL:-INFO}
+    volumes:
+      - ./data:/app/data
