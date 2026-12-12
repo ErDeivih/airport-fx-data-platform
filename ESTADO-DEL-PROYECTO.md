@@ -23,10 +23,10 @@ implementada.
 | Validador de documentación | ✅ Existe | `scripts/validar_documentacion.py` |
 | Paquete Python `src/fx/` | ✅ Operable | Cliente HTTP + carga idempotente Parquet + CLI + logs JSON + salud |
 | Arranque reproducible | ✅ Docker + ejemplo | `docker compose up --build`; instantánea real 2026-08-14 en `datos-ejemplo/` |
-| Incidentes ensayados | ✅ D1–D3 con runbooks | Fuente caída, dato corrupto, corte a mitad; tiempos en `docs/runbooks/` |
-| CI | ✅ 4 trabajos | Puertas + contrato vivo + build Docker + `pip-audit` |
+| Incidentes ensayados | ✅ D1–D3 con runbooks | 503/timeouts contra servidor local, dato corrupto, kill real a mitad; tiempos en `docs/runbooks/` |
+| CI | ✅ 5 trabajos | Puertas + contrato vivo + build Docker + `pip-audit` + vigilancia diaria |
 | Proyecto dbt `transform/` | ❌ No existe todavía | Fase 2 |
-| Tests de producto `tests/` | ✅ 63 tests + 1 contrato vivo | Unitarios + integración OP-01 + idempotencia + incidentes + E/S atómica |
+| Tests de producto `tests/` | ✅ 76 tests + 1 contrato vivo | Unitarios + integración OP-01 + idempotencia + incidentes + E/S atómica + alertas de salud |
 | Power BI/PBIP | ❌ No existe todavía | Fase 4 |
 | Configuración y entorno bloqueado | ✅ Mínimo | `pyproject.toml`, `uv.lock`, `.python-version`, `config/fx_sources.yml` |
 | CI | ✅ GitHub Actions | Mismas puertas locales, lock congelado y control de artefactos |
@@ -139,7 +139,9 @@ reconciliación a medida que se implemente cada fase.
 
 ## 8. Verificación de esta instantánea
 
-Entorno reproducido con Python 3.12 y `uv.lock`. Resultado actual: **63 tests
+Entorno reproducido con Python 3.12 y `uv.lock`. Resultado actual: **76 tests
 de producto** (+1 contrato vivo con red), `ruff` limpio, documentación
 válida y prueba numérica de diseño **23/23**. HTTP, persistencia Parquet,
-CLI, salud y drills implementados y verificados el 2026-12-11.
+CLI, salud y drills implementados y verificados el 2026-12-12, con
+backfill vivo de 365 días (738 particiones, 2268 filas) y RTO/RPO
+medidos por escenario en `docs/runbooks/`.

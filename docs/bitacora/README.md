@@ -178,6 +178,7 @@ def ajustar_ipf(
 | 003 | [Crear el guardián de OP-01](003-crear-el-guardian-de-op01.md) | 1 | 2026-08-24 |
 | 004 | [Fijar procedencia y fecha efectiva de OP-01](004-fijar-procedencia-y-fecha-efectiva.md) | 1 | 2026-08-25 |
 | 005 | [Integrar cadena, CI y escritura atómica](005-integrar-cadena-ci-y-escritura-atomica.md) | 1 | 2026-08-25 |
-| 004 | [Fijar procedencia y fecha efectiva de OP-01](004-fijar-procedencia-y-fecha-efectiva.md) | 1 | 2026-08-25 |
+| 006 | [Recuperación DevOps: ingesta real, idempotencia y drills](006-recuperacion-devops-ingesta-y-drills.md) | 1 | 2026-12-11 |
+| 007 | [Segunda ronda: kills reales y backfill de 365 días](007-segunda-ronda-kills-reales-y-backfill.md) | 1 | 2026-12-12 |
 
 *(se va rellenando)*

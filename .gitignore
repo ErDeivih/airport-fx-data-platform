@@ -16,6 +16,13 @@ data/*
 !data/seeds/
 data/seeds/*
 !data/seeds/**
+.data-*/
+backfill-*.log
+backfill-*.txt
+kill-*.log
+kill-*.txt
+d1-salida.txt
+d3-salida.txt
 
 # Herramientas y artefactos
 *.duckdb

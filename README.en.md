@@ -60,16 +60,24 @@ uv run fx salud                      # prints estado/salud.json
 With network and fresh data: `uv run fx ingesta --vivo --fecha 2026-08-14`.
 (CLI commands are in Spanish, following the repo's learning conventions.)
 
+One-year backfill: `uv run fx ingesta --vivo --desde 2025-12-12 --hasta 2026-12-11`
+(~5 min at ~3.7 requests/s; 738 partitions, 2268 rows on 2026-12-12).
+
 ## Rehearsed incidents
 
 | ID | Scenario | Measured outcome |
 |---|---|---|
-| D1 | Source down (network/timeout/5xx) | Health `degradado`, bronze untouched, back to `ok` on rerun |
+| D1 | Source down (503, timeouts, slowness against a local server) | Health `error`, real retries counted, bronze verified intact by full read, back to `ok` |
 | D2 | 200 OK with a missing currency | Loud failure, no partial partition, 9 rows after recovery |
-| D3 | Exception mid-write | Previous file intact, no `*.tmp` left, back to `ok` on rerun |
+| D3 | Real process kill mid-write | Previous file intact, unfinished-load marker, `*.tmp` swept on rerun, RPO 0 |
 
-Recovery times on the 9-row snapshot are tenths of a second and vary
-by machine; with real days of lag, add the backfill (see runbooks).
+Measured 2026-12-12 on this machine: D1 degrades in ~9 s (503: 9
+requests = 3 groups × 3 backoff retries; timeout: 6 requests) and
+recovers to `ok` in ~0.02 s; D2 and D3 recover in hundredths (~0.02 s
+and ~0.05 s kill→`ok` on 9 rows). At real volume downloads dominate: a
+365-day backfill (738 partitions, 2268 rows) takes ~5 min at ~3.7
+requests/s; resuming it after a mid-run kill takes as long and ends byte
+for byte identical (see runbooks).
 
 ```powershell
 uv run python -X utf8 scripts/ensayar_incidentes.py --todos
@@ -82,7 +90,7 @@ Runbooks: [`docs/runbooks/`](docs/runbooks/) (symptom → diagnosis → recovery
 ```powershell
 uv run ruff format --check .
 uv run ruff check .
-uv run pytest -q                                    # 63 tests (+2 regression); live contract separately:
+uv run pytest -q                                    # 76 tests; live contract separately:
 $env:FX_CONTRACT_VIVO = "1"; uv run pytest tests/contract -q
 uv run --group design python -X utf8 scripts/validar_diseno.py
 uv run python -X utf8 scripts/validar_documentacion.py
@@ -90,7 +98,9 @@ uv run pip-audit --cache-dir .pip-audit-cache      # no known vulnerabilities
 ```
 
 CI (`.github/workflows/ci.yml`) adds the live-API contract, the Docker
-build with sample ingest, and the scan on top.
+build with sample ingest, and the scan on top. A daily watch
+(`.github/workflows/vigilancia.yml`) re-ingests yesterday live and
+requires `ok` health under 26 h (`fx salud --max-antiguedad-h 26`).
 
 ## ⚠️ Honesty about data
 
