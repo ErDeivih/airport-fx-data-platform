@@ -58,6 +58,30 @@ def escribir_archivo_atomico(
         raise EscrituraAtomicaError(f"No se pudo escribir atómicamente {destino}: {exc}") from exc
 
 
+def barrer_temporales_huerfanos(raiz: str | Path) -> list[Path]:
+    """Elimina los temporales `.*.tmp` huérfanos bajo ``raiz``.
+
+    Un kill -9 entre la creación del temporal y el ``os.replace`` deja el
+    temporal abandonado: ``escribir_archivo_atomico`` ya no está vivo para
+    limpiarlo. La siguiente carga debe barrerlos al arrancar para que no se
+    acumulen. Solo toca ficheros ``.*.tmp``; lo demás no se toca nunca.
+    Devuelve la lista de eliminados.
+    """
+    raiz = Path(raiz)
+    eliminados: list[Path] = []
+    if not raiz.is_dir():
+        return eliminados
+    for candidato in sorted(raiz.rglob("*.tmp")):
+        if not candidato.is_file() or not candidato.name.startswith("."):
+            continue
+        try:
+            candidato.unlink()
+            eliminados.append(candidato)
+        except OSError:
+            continue
+    return eliminados
+
+
 def ruta_particion_hive(
     raiz: str | Path,
     particiones: Mapping[str, str | int | date],

@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -109,13 +109,39 @@ def comando_ingesta(args: argparse.Namespace) -> int:
 
 
 def comando_salud(args: argparse.Namespace) -> int:
+    raiz_datos = Path(args.raiz_datos)
     try:
-        salud = leer_salud(Path(args.raiz_datos))
+        salud = leer_salud(raiz_datos)
     except FileNotFoundError:
-        print(f"Sin salud registrada en {args.raiz_datos}/estado/salud.json.")
+        print(f"Sin salud registrada en {raiz_datos}/estado/salud.json.")
         return 2
     print(json.dumps(salud, ensure_ascii=False, indent=2))
-    return 0 if salud.get("estado") == "ok" else 1
+    codigo = 0 if salud.get("estado") == "ok" else 1
+    marcador = raiz_datos / "estado" / "carga_en_curso.json"
+    if marcador.is_file():
+        print(
+            "Atención: la última carga no terminó (marcador "
+            "estado/carga_en_curso.json presente: posible kill a mitad "
+            "de escritura). Reejecuta la fecha antes de fiarte del estado.",
+        )
+        codigo = 1
+    if args.max_antiguedad_h is not None:
+        try:
+            from datetime import datetime as _dt
+
+            actualizado = _dt.fromisoformat(salud.get("actualizado_el", ""))
+            edad_h = (_dt.now(UTC) - actualizado).total_seconds() / 3600
+        except (ValueError, TypeError):
+            print("Atención: no se pudo leer la antigüedad de la salud.")
+            return 1
+        if edad_h > args.max_antiguedad_h:
+            print(
+                f"Atención: la salud tiene {edad_h:.1f} h "
+                f"(límite {args.max_antiguedad_h} h). La última carga es "
+                "demasiado antigua: puede faltar el día de hoy.",
+            )
+            codigo = 1
+    return codigo
 
 
 def construir_parser() -> argparse.ArgumentParser:
@@ -146,6 +172,12 @@ def construir_parser() -> argparse.ArgumentParser:
 
     salud = sub.add_parser("salud", help="Mostrar el último estado de salud.")
     salud.add_argument("--raiz-datos", default=os.environ.get("FX_DATA_ROOT", "data"))
+    salud.add_argument(
+        "--max-antiguedad-h",
+        type=float,
+        default=None,
+        help="Falla (exit 1) si la salud es más antigua que estas horas.",
+    )
     salud.set_defaults(funcion=comando_salud)
     return parser
 

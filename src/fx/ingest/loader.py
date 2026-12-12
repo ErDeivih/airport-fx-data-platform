@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -31,7 +32,7 @@ from fx.errores import EsquemaInvalidoError
 from fx.ingest import http_client
 from fx.ingest.frankfurter_normalize import normalizar_respuesta_filtrada
 from fx.ingest.fx_policy import PoliticaFx, agrupar_por_proveedor, validar_respuesta
-from fx.io import escribir_archivo_atomico, ruta_particion_hive
+from fx.io import barrer_temporales_huerfanos, escribir_archivo_atomico, ruta_particion_hive
 from fx.ops import MetricasEjecucion, MetricasGrupo, escribir_salud
 
 LOG = logging.getLogger(__name__)
@@ -173,6 +174,37 @@ def ejecutar_carga(
 
         descargador = _descargar
 
+    raiz_datos = Path(config.raiz_datos)
+    huerfanos = barrer_temporales_huerfanos(raiz_datos)
+    if huerfanos:
+        LOG.warning(
+            "carga.temporales_huerfanos_barridos",
+            extra={"eliminados": len(huerfanos)},
+        )
+    marcador = raiz_datos / "estado" / "carga_en_curso.json"
+    if marcador.is_file():
+        try:
+            anterior = json.loads(marcador.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            anterior = {}
+        LOG.warning(
+            "carga.anterior_sin_terminar",
+            extra={"marcador_anterior": anterior},
+        )
+    marcador.parent.mkdir(parents=True, exist_ok=True)
+    marcador.write_text(
+        json.dumps(
+            {
+                "pid": os.getpid(),
+                "inicio": datetime.now(UTC).isoformat(timespec="seconds"),
+                "fecha_solicitada": fecha_solicitada.isoformat(),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
     metricas = MetricasEjecucion(
         inicio=datetime.now(UTC).isoformat(timespec="seconds"),
         fecha_solicitada=fecha_solicitada.isoformat(),
@@ -251,7 +283,13 @@ def ejecutar_carga(
             grupo.duracion_s = round(time.monotonic() - inicio_grupo, 2)
 
     metricas.fin = datetime.now(UTC).isoformat(timespec="seconds")
-    estado = "ok" if not metricas.fallos else "degradado"
+    if not metricas.fallos:
+        estado = "ok"
+    elif len(metricas.fallos) >= len(metricas.grupos):
+        estado = "error"
+    else:
+        estado = "degradado"
+    marcador.unlink(missing_ok=True)
     escribir_salud(
         config.raiz_datos,
         estado=estado,
@@ -259,7 +297,11 @@ def ejecutar_carga(
         detalle=(
             "Carga completa sin fallos."
             if estado == "ok"
-            else f"Fallaron los grupos: {', '.join(metricas.fallos)}."
+            else (
+                "Ningún grupo publicó: revisa la fuente antes de reejecutar."
+                if estado == "error"
+                else f"Fallaron los grupos: {', '.join(metricas.fallos)}."
+            )
         ),
     )
     LOG.info(
