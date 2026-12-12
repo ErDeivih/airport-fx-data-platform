@@ -61,9 +61,11 @@ def descargar_tasas(
 ) -> Any:
     """Descarga el JSON de ``url`` con reintento y backoff exponencial.
 
-    Lanza FuenteNoDisponibleError si la red falla, hay timeout o el estado
-    HTTP no es 2xx. Un 200 con contenido inesperado NO falla aquí: lo
-    detectan el normalizador y la política como error de esquema.
+    Todo fallo de transporte o HTTP (red caída, timeout, 503, ...) se
+    reintenta: urllib eleva los estados no-2xx como ``HTTPError``, que es
+    subclase de ``URLError``. Un 200 con contenido inesperado NO falla
+    aquí: lo detectan el normalizador y la política como error de
+    esquema, y eso sí sale sin reintentar.
     """
     ultimo_error: Exception | None = None
     for intento in range(1, reintentos + 1):
