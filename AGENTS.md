@@ -53,7 +53,7 @@ simulado como implementación terminada.
   pueden ejecutar el flujo Git ordinario de este repositorio sin pedir permiso
   en cada ocasión: `status`, `diff`, `add`, `commit`, `fetch`, `pull`, creación
   de ramas de trabajo y `push` no forzado al remoto
-  `https://github.com/ErDeivih/airport-fx-data-platform.git`. Cada commit debe
+  `https://github.com/davidperezvelasco/airport-fx-data-platform.git`. Cada commit debe
   corresponder a trabajo solicitado, dejar las puertas relevantes verdes y no
   incluir secretos ni artefactos ignorados.
 - La autorización anterior **no** incluye operaciones destructivas o de

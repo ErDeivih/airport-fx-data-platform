@@ -30,7 +30,7 @@ implementada.
 | Power BI/PBIP | ❌ No existe todavía | Fase 4 |
 | Configuración y entorno bloqueado | ✅ Mínimo | `pyproject.toml`, `uv.lock`, `.python-version`, `config/fx_sources.yml` |
 | CI | ✅ GitHub Actions | Mismas puertas locales, lock congelado y control de artefactos |
-| Repositorio Git | ✅ Público y sincronizado | `ErDeivih/airport-fx-data-platform`, rama `main` |
+| Repositorio Git | ✅ Público y sincronizado | `davidperezvelasco/airport-fx-data-platform`, rama `main` |
 
 El ZIP externo completo sigue sin aplicarse. Se revisaron sus tres piezas de
 OP-01 y se incorporó una versión corregida: exige `expand=providers`, no infiere
