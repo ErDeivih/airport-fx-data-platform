@@ -129,6 +129,7 @@ presenta como terminado.
 - [`docs/`](docs/) — índice comentado; empieza por `00–02` y `11`.
 - [`docs/16-catalogo-operaciones.md`](docs/16-catalogo-operaciones.md) — OP-01 y el resto del sistema.
 - [`docs/runbooks/`](docs/runbooks/) — qué hacer cuando falla.
+- [Ficha de presentación en el portfolio](https://davidperezvelasco.github.io/proyectos/airport-fx/)
 
 ## Licencia
 
